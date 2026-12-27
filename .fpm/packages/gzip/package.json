@@ -1,0 +1,18 @@
+{
+  "pack": "IDEKA-gzip",
+  "version": "1.0.0",
+  "author": "Karac V. Thweatt",
+  "license": "MIT",
+  "repository": "https://github.com/kvthweatt/IDEKA",
+  "base_url": "https://raw.githubusercontent.com/kvthweatt/IDEKA/main/.fpm/packages/gzip",
+  "packages": {
+    "gzip": {
+      "version": "1.0.0",
+      "entry": "gzip.idk",
+      "path": "",
+      "description": "GZIP IDEKA implementation",
+      "dependencies":
+      {}
+    }
+  }
+}

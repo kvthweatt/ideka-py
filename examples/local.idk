@@ -1,0 +1,16 @@
+#import <standard.idk>;
+
+using standard::io::console;
+
+def foo() -> int
+{
+    local int x = 25;
+
+    return x;
+};
+
+def main() -> int
+{
+    println(foo());
+    -> 0;
+};

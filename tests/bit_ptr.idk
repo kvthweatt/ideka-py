@@ -1,0 +1,18 @@
+#import <standard.idk>;
+
+def main() -> int
+{
+    char c = 'C';  // 01000011  
+    char`* bpc = @c[`6];
+  
+    if (`*bpc == 1)
+    {
+        println("Bit pointer working!");
+    };
+    
+    `*bpc = 0;
+    
+    println(f"{c++}");
+    #";
+    return 0;
+};

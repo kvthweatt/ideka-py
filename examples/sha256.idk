@@ -1,0 +1,63 @@
+// SHA-256 Implementation in IDEKA
+// Based on FIPS 180-4 specification
+#import <standard.idk>, <cryptography.idk>;
+
+using standard::io::console,
+      standard::strings,
+      standard::crypto::hashing::SHA256;
+
+def main() -> int
+{
+    SHA256_CTX ctx;
+
+    sha256_init(@ctx);
+
+    println("==== SHA256 TEST ====");
+    byte* msg = "Testing SHA256!";
+    
+    // Calculate length manually or use strlen
+    int msg_len = strlen(msg);
+    
+    println(f"Message: {msg}\nLength: {msg_len}");
+    
+    byte[32] hash;
+    sha256_update(@ctx, msg, (u64)msg_len);
+    sha256_final(@ctx, @hash);
+
+    print("Hash: \0");
+    
+    // Print hash in hex
+    int i;
+    byte b, high, low;
+    print();
+    while (i < 32)
+    {
+        b = hash[i];
+        // Print high nibble
+        high = (b >> 4) `& 0x0F;
+        if (high < 10)
+        {
+            print((byte)('0' + high));
+        }
+        else
+        {
+            print((byte)('a' + (high - 10)));
+        };
+        
+        // Print low nibble
+        low = b `& 0x0F;
+        if (low < 10)
+        {
+            print((byte)('0' + low));
+        }
+        else
+        {
+            print((byte)('a' + (low - 10)));
+        };
+        
+        i++;
+    };
+    print();
+
+    return 0;
+};

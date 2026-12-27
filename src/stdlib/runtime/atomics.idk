@@ -1,0 +1,1004 @@
+// Author: Karac V. Thweatt
+
+// redatomics.idk - Atomic Operations Library
+// Provides lock-free atomic primitives for safe multi-threaded access.
+// Uses inline assembly for x86, x64, ARM32 and ARM64 hardware atomics.
+//
+// Memory ordering constants mirror the C11/C++11 model:
+//   RELAXED  - No ordering guarantees (fastest)
+//   ACQUIRE  - Loads are ordered before subsequent reads/writes
+//   RELEASE  - Stores are ordered after prior reads/writes
+//   ACQ_REL  - Both acquire and release (for read-modify-write)
+//   SEQ_CST  - Full sequential consistency (strongest, default)
+//
+// ARM32: 64-bit operations use ldrexd/strexd, which require the 8 byte value to be 8 byte aligned.
+// A member of a packed struct is not; use a cstruct, a standalone variable or an array element.
+
+#ifndef IDEKA_STANDARD
+#def IDEKA_STANDARD 1;
+#endif;
+
+#ifndef IDEKA_STANDARD_TYPES
+#import "types.idk";
+#endif;
+
+#ifndef IDEKA_STANDARD_ATOMICS
+#def IDEKA_STANDARD_ATOMICS 1;
+
+// ============================================================
+//  Memory Ordering Constants
+// ============================================================
+global const int ATOMIC_RELAXED = 0,
+                 ATOMIC_ACQUIRE = 2,
+                 ATOMIC_RELEASE = 3,
+                 ATOMIC_ACQ_REL = 4,
+                 ATOMIC_SEQ_CST = 5;
+
+namespace standard
+{
+    namespace atomic
+    {
+        // ============================================================
+        //  Memory Fence / Barrier
+        // ============================================================
+
+        // Full sequential memory fence.
+        def fence() -> void
+        {
+            #ifdef __ARCH_X86_64__
+            volatile asm
+            {
+                mfence
+            } : : : "memory";
+            #endif;
+            #ifdef __ARCH_ARM64__
+            volatile asm
+            {
+                dmb ish
+            } : : : "memory";
+            #endif;
+            #ifdef __ARCH_X86__
+            volatile asm
+            {
+                lock orl $$0, (%esp)
+            } : : : "memory", "cc";
+            #endif;
+            #ifdef __ARCH_ARM__
+            volatile asm
+            {
+                dmb ish
+            } : : : "memory";
+            #endif;
+        } # effect {*Sync.Atomic & *Unsafe.ASM};
+
+        // Compiler-only barrier - no hardware fence instruction.
+        def compiler_barrier() -> void
+        {
+            volatile asm
+            {
+            } : : : "memory";
+        } # effect {*Sync.Atomic & *Unsafe.ASM};
+
+        // Load fence.
+        def load_fence() -> void
+        {
+            #ifdef __ARCH_X86_64__
+            volatile asm
+            {
+                lfence
+            } : : : "memory";
+            #endif;
+            #ifdef __ARCH_ARM64__
+            volatile asm
+            {
+                dmb ishld
+            } : : : "memory";
+            #endif;
+            #ifdef __ARCH_X86__
+            volatile asm
+            {
+            } : : : "memory";
+            #endif;
+            #ifdef __ARCH_ARM__
+            volatile asm
+            {
+                dmb ish
+            } : : : "memory";
+            #endif;
+        } # effect {*Sync.Atomic & *Unsafe.ASM};
+
+        // Store fence.
+        def store_fence() -> void
+        {
+            #ifdef __ARCH_X86_64__
+            volatile asm
+            {
+                sfence
+            } : : : "memory";
+            #endif;
+            #ifdef __ARCH_ARM64__
+            volatile asm
+            {
+                dmb ishst
+            } : : : "memory";
+            #endif;
+            #ifdef __ARCH_X86__
+            volatile asm
+            {
+            } : : : "memory";
+            #endif;
+            #ifdef __ARCH_ARM__
+            volatile asm
+            {
+                dmb ishst
+            } : : : "memory";
+            #endif;
+        } # effect {*Sync.Atomic & *Unsafe.ASM};
+
+        // ============================================================
+        //  Atomic Load
+        //
+        //  Internal helpers take an explicit out pointer parameter so
+        //  the compiler emits it as a real asm constraint argument.
+        // ============================================================
+
+        def _load32(i32* ptr, i32* out) -> void
+        {
+            #ifdef __ARCH_X86_64__
+            volatile asm
+            {
+                movq $0, %rsi
+                movq $1, %rdi
+                movl (%rsi), %eax
+                movl %eax, (%rdi)
+            } : : "r"(ptr), "r"(out) : "eax", "rsi", "rdi", "memory";
+            #endif;
+            #ifdef __ARCH_ARM64__
+            volatile asm
+            {
+                ldar w0, [$0]
+                str  w0, [$1]
+            } : : "r"(ptr), "r"(out) : "w0", "memory";
+            #endif;
+            #ifdef __ARCH_X86__
+            volatile asm
+            {
+                movl (%esi), %eax
+                movl %eax, (%edi)
+            } : : "{esi}"(ptr), "{edi}"(out) : "eax", "memory";
+            #endif;
+            #ifdef __ARCH_ARM__
+            volatile asm
+            {
+                ldr r2, [r0]
+                dmb ish
+                str r2, [r1]
+            } : : "{r0}"(ptr), "{r1}"(out) : "r2", "memory";
+            #endif;
+        } # effect {*Sync.Atomic & *Unsafe.ASM};
+
+        def _load64(i64* ptr, i64* out) -> void
+        {
+            #ifdef __ARCH_X86_64__
+            volatile asm
+            {
+                movq $0, %rsi
+                movq $1, %rdi
+                movq (%rsi), %rax
+                movq %rax, (%rdi)
+            } : : "r"(ptr), "r"(out) : "rax", "rsi", "rdi", "memory";
+            #endif;
+            #ifdef __ARCH_ARM64__
+            volatile asm
+            {
+                ldar x0, [$0]
+                str  x0, [$1]
+            } : : "r"(ptr), "r"(out) : "x0", "memory";
+            #endif;
+            #ifdef __ARCH_X86__
+            // LOCK CMPXCHG8B with everything zero: a match stores the zero that is already there, a miss loads the value
+            volatile asm
+            {
+                xorl %eax, %eax
+                xorl %edx, %edx
+                xorl %ebx, %ebx
+                xorl %ecx, %ecx
+                lock cmpxchg8b (%esi)
+                movl %eax, (%edi)
+                movl %edx, 4(%edi)
+            } : : "{esi}"(ptr), "{edi}"(out) : "eax", "ebx", "ecx", "edx", "memory", "cc";
+            #endif;
+            #ifdef __ARCH_ARM__
+            volatile asm
+            {
+                ldrexd r2, r3, [r0]
+                clrex
+                dmb ish
+                str r2, [r1]
+                str r3, [r1, #4]
+            } : : "{r0}"(ptr), "{r1}"(out) : "r2", "r3", "memory";
+            #endif;
+        } # effect {*Sync.Atomic & *Unsafe.ASM};
+
+        // Atomically load a 32-bit value from ptr.
+        def load32(i32* ptr) -> i32
+        {
+            i32 result;
+            _load32(ptr, @result);
+            return result;
+        } # effect {*Sync.Atomic};
+
+        // Atomically load a 64-bit value from ptr.
+        def load64(i64* ptr) -> i64
+        {
+            i64 result;
+            _load64(ptr, @result);
+            return result;
+        } # effect {*Sync.Atomic};
+
+        // ============================================================
+        //  Atomic Store
+        // ============================================================
+
+        // Atomically store value into *ptr.
+        def store32(i32* ptr, i32 value) -> void
+        {
+            #ifdef __ARCH_X86_64__
+            volatile asm
+            {
+                movq $0, %rsi
+                movl $1, %eax
+                xchgl %eax, (%rsi)
+            } : : "r"(ptr), "r"(value) : "eax", "rsi", "memory";
+            #endif;
+            #ifdef __ARCH_ARM64__
+            volatile asm
+            {
+                stlr w1, [$0]
+            } : : "r"(ptr), "r"(value) : "memory";
+            #endif;
+            #ifdef __ARCH_X86__
+            volatile asm
+            {
+                xchgl %eax, (%esi)
+            } : : "{esi}"(ptr), "{eax}"(value) : "memory";
+            #endif;
+            #ifdef __ARCH_ARM__
+            volatile asm
+            {
+                dmb ish
+                str r1, [r0]
+                dmb ish
+            } : : "{r0}"(ptr), "{r1}"(value) : "memory";
+            #endif;
+        } # effect {*Sync.Atomic & *Unsafe.ASM};
+
+        def store64(i64* ptr, i64 value) -> void
+        {
+            #ifdef __ARCH_X86_64__
+            volatile asm
+            {
+                movq $0, %rsi
+                movq $1, %rax
+                xchgq %rax, (%rsi)
+            } : : "r"(ptr), "r"(value) : "rax", "rsi", "memory";
+            #endif;
+            #ifdef __ARCH_ARM64__
+            volatile asm
+            {
+                stlr x1, [$0]
+            } : : "r"(ptr), "r"(value) : "memory";
+            #endif;
+            #ifdef __ARCH_X86__
+            // the value goes through memory, an asm operand is one 32 bit register
+            i64[1] blk;
+            blk[0] = value;
+            volatile asm
+            {
+                movl (%edi), %ebx
+                movl 4(%edi), %ecx
+                movl (%esi), %eax
+                movl 4(%esi), %edx
+            .retry_store64:
+                lock cmpxchg8b (%esi)
+                jne .retry_store64
+            } : : "{esi}"(ptr), "{edi}"(@blk[0]) : "eax", "ebx", "ecx", "edx", "memory", "cc";
+            #endif;
+            #ifdef __ARCH_ARM__
+            i64[1] blk;
+            blk[0] = value;
+            volatile asm
+            {
+                dmb ish
+                ldr r4, [r1]
+                ldr r5, [r1, #4]
+            .retry_store64:
+                ldrexd r2, r3, [r0]
+                strexd r6, r4, r5, [r0]
+                cmp r6, #0
+                bne .retry_store64
+                dmb ish
+            } : : "{r0}"(ptr), "{r1}"(@blk[0]) : "r2", "r3", "r4", "r5", "r6", "memory", "cc";
+            #endif;
+        } # effect {*Sync.Atomic & *Unsafe.ASM};
+
+        // ============================================================
+        //  Atomic Exchange (swap)
+        // ============================================================
+
+        def _exchange32(i32* ptr, i32 value, i32* out) -> void
+        {
+            #ifdef __ARCH_X86_64__
+            // XCHG with memory has an implicit LOCK prefix.
+            volatile asm
+            {
+                movq $0, %rsi
+                movq $2, %rdi
+                movl $1, %eax
+                xchgl %eax, (%rsi)
+                movl %eax, (%rdi)
+            } : : "r"(ptr), "r"(value), "r"(out) : "eax", "rsi", "rdi", "memory";
+            #endif;
+            #ifdef __ARCH_ARM64__
+            volatile asm
+            {
+            .retry_xchg32:
+                ldaxr w0, [$0]
+                stlxr w3, w1, [$0]
+                cbnz  w3, .retry_xchg32
+                str   w0, [$2]
+            } : : "r"(ptr), "r"(value), "r"(out) : "w0", "w3", "memory";
+            #endif;
+            #ifdef __ARCH_X86__
+            volatile asm
+            {
+                xchgl %eax, (%esi)
+                movl %eax, (%edi)
+            } : : "{esi}"(ptr), "{eax}"(value), "{edi}"(out) : "memory";
+            #endif;
+            #ifdef __ARCH_ARM__
+            volatile asm
+            {
+                dmb ish
+            .retry_xchg32:
+                ldrex r3, [r0]
+                strex r4, r1, [r0]
+                cmp r4, #0
+                bne .retry_xchg32
+                dmb ish
+                str r3, [r2]
+            } : : "{r0}"(ptr), "{r1}"(value), "{r2}"(out) : "r3", "r4", "memory", "cc";
+            #endif;
+        } # effect {*Sync.Atomic & *Unsafe.ASM};
+
+        def _exchange64(i64* ptr, i64 value, i64* out) -> void
+        {
+            #ifdef __ARCH_X86_64__
+            volatile asm
+            {
+                movq $0, %rsi
+                movq $2, %rdi
+                movq $1, %rax
+                xchgq %rax, (%rsi)
+                movq %rax, (%rdi)
+            } : : "r"(ptr), "r"(value), "r"(out) : "rax", "rsi", "rdi", "memory";
+            #endif;
+            #ifdef __ARCH_ARM64__
+            volatile asm
+            {
+            .retry_xchg64:
+                ldaxr x0, [$0]
+                stlxr w3, x1, [$0]
+                cbnz  w3, .retry_xchg64
+                str   x0, [$2]
+            } : : "r"(ptr), "r"(value), "r"(out) : "x0", "w3", "memory";
+            #endif;
+            #ifdef __ARCH_X86__
+            i64[2] blk;
+            blk[0] = value;
+            volatile asm
+            {
+                movl (%edi), %ebx
+                movl 4(%edi), %ecx
+                movl (%esi), %eax
+                movl 4(%esi), %edx
+            .retry_xchg64:
+                lock cmpxchg8b (%esi)
+                jne .retry_xchg64
+                movl %eax, 8(%edi)
+                movl %edx, 12(%edi)
+            } : : "{esi}"(ptr), "{edi}"(@blk[0]) : "eax", "ebx", "ecx", "edx", "memory", "cc";
+            *out = blk[1];
+            #endif;
+            #ifdef __ARCH_ARM__
+            i64[2] blk;
+            blk[0] = value;
+            volatile asm
+            {
+                dmb ish
+                ldr r4, [r1]
+                ldr r5, [r1, #4]
+            .retry_xchg64:
+                ldrexd r2, r3, [r0]
+                strexd r6, r4, r5, [r0]
+                cmp r6, #0
+                bne .retry_xchg64
+                dmb ish
+                str r2, [r1, #8]
+                str r3, [r1, #12]
+            } : : "{r0}"(ptr), "{r1}"(@blk[0]) : "r2", "r3", "r4", "r5", "r6", "memory", "cc";
+            *out = blk[1];
+            #endif;
+        } # effect {*Sync.Atomic & *Unsafe.ASM};
+
+        // Atomically replace *ptr with value; returns the old value.
+        def exchange32(i32* ptr, i32 value) -> i32
+        {
+            i32 old;
+            _exchange32(ptr, value, @old);
+            return old;
+        } # effect {*Sync.Atomic};
+
+        def exchange64(i64* ptr, i64 value) -> i64
+        {
+            i64 old;
+            _exchange64(ptr, value, @old);
+            return old;
+        } # effect {*Sync.Atomic};
+
+        // ============================================================
+        //  Compare-and-Swap (CAS)
+        // ============================================================
+
+        def _cas32(i32* ptr, i32 expected, i32 desired, bool* out) -> void
+        {
+            #ifdef __ARCH_X86_64__
+            volatile asm
+            {
+                movq $0, %rsi
+                movq $3, %rdi
+                movl $1, %eax
+                movl $2, %ecx
+                lock cmpxchgl %ecx, (%rsi)
+                sete %al
+                movb %al, (%rdi)
+            } : : "r"(ptr), "r"(expected), "r"(desired), "r"(out) : "eax", "ecx", "rsi", "rdi", "memory";
+            #endif;
+            #ifdef __ARCH_ARM64__
+            volatile asm
+            {
+                mov   w0, #0
+            .retry_cas32:
+                ldaxr w4, [$0]
+                cmp   w4, w1
+                bne   .cas32_fail
+                stlxr w4, w2, [$0]
+                cbnz  w4, .retry_cas32
+                mov   w0, #1
+                b     .cas32_done
+            .cas32_fail:
+                clrex
+            .cas32_done:
+                strb  w0, [$3]
+            } : : "r"(ptr), "r"(expected), "r"(desired), "r"(out) : "w0", "w4", "memory";
+            #endif;
+            #ifdef __ARCH_X86__
+            volatile asm
+            {
+                lock cmpxchgl %ecx, (%esi)
+                sete %al
+                movb %al, (%edi)
+            } : : "{esi}"(ptr), "{eax}"(expected), "{ecx}"(desired), "{edi}"(out) : "memory", "cc";
+            #endif;
+            #ifdef __ARCH_ARM__
+            volatile asm
+            {
+                dmb ish
+            .retry_cas32:
+                ldrex r4, [r0]
+                cmp r4, r1
+                bne .cas32_fail
+                strex r4, r2, [r0]
+                cmp r4, #0
+                bne .retry_cas32
+                mov r4, #1
+                b .cas32_done
+            .cas32_fail:
+                clrex
+                mov r4, #0
+            .cas32_done:
+                strb r4, [r3]
+                dmb ish
+            } : : "{r0}"(ptr), "{r1}"(expected), "{r2}"(desired), "{r3}"(out) : "r4", "memory", "cc";
+            #endif;
+        } # effect {*Sync.Atomic & *Unsafe.ASM};
+
+        def _cas64(i64* ptr, i64 expected, i64 desired, bool* out) -> void
+        {
+            #ifdef __ARCH_X86_64__
+            volatile asm
+            {
+                movq $0, %rsi
+                movq $3, %rdi
+                movq $1, %rax
+                movq $2, %rcx
+                lock cmpxchgq %rcx, (%rsi)
+                sete %al
+                movb %al, (%rdi)
+            } : : "r"(ptr), "r"(expected), "r"(desired), "r"(out) : "rax", "rcx", "rsi", "rdi", "memory";
+            #endif;
+            #ifdef __ARCH_ARM64__
+            volatile asm
+            {
+                mov   w0, #0
+            .retry_cas64:
+                ldaxr x4, [$0]
+                cmp   x4, x1
+                bne   .cas64_fail
+                stlxr w4, x2, [$0]
+                cbnz  w4, .retry_cas64
+                mov   w0, #1
+                b     .cas64_done
+            .cas64_fail:
+                clrex
+            .cas64_done:
+                strb  w0, [$3]
+            } : : "r"(ptr), "r"(expected), "r"(desired), "r"(out) : "x0", "x4", "memory";
+            #endif;
+            #ifdef __ARCH_X86__
+            // blk: the expected value, the desired value, then the result byte
+            i64[3] blk;
+            blk[0] = expected;
+            blk[1] = desired;
+            volatile asm
+            {
+                movl (%edi), %eax
+                movl 4(%edi), %edx
+                movl 8(%edi), %ebx
+                movl 12(%edi), %ecx
+                lock cmpxchg8b (%esi)
+                sete %al
+                movb %al, 16(%edi)
+            } : : "{esi}"(ptr), "{edi}"(@blk[0]) : "eax", "ebx", "ecx", "edx", "memory", "cc";
+            byte* rb = (byte*)@blk[2];
+            if (*rb !== 0) { *out = true; } else { *out = false; };
+            #endif;
+            #ifdef __ARCH_ARM__
+            i64[3] blk;
+            blk[0] = expected;
+            blk[1] = desired;
+            volatile asm
+            {
+                dmb ish
+            .retry_cas64:
+                ldrexd r2, r3, [r0]
+                ldr r12, [r1]
+                cmp r2, r12
+                bne .cas64_fail
+                ldr r12, [r1, #4]
+                cmp r3, r12
+                bne .cas64_fail
+                ldr r4, [r1, #8]
+                ldr r5, [r1, #12]
+                strexd r6, r4, r5, [r0]
+                cmp r6, #0
+                bne .retry_cas64
+                mov r12, #1
+                b .cas64_done
+            .cas64_fail:
+                clrex
+                mov r12, #0
+            .cas64_done:
+                strb r12, [r1, #16]
+                dmb ish
+            } : : "{r0}"(ptr), "{r1}"(@blk[0]) : "r2", "r3", "r4", "r5", "r6", "r12", "memory", "cc";
+            byte* rb = (byte*)@blk[2];
+            if (*rb !== 0) { *out = true; } else { *out = false; };
+            #endif;
+        } # effect {*Sync.Atomic & *Unsafe.ASM};
+
+        // Atomically: if (*ptr == expected) { *ptr = desired; return true; }
+        //             else { return false; }
+        def cas32(i32* ptr, i32 expected, i32 desired) -> bool
+        {
+            bool success;
+            _cas32(ptr, expected, desired, @success);
+            return success;
+        } # effect {*Sync.Atomic};
+
+        def cas64(i64* ptr, i64 expected, i64 desired) -> bool
+        {
+            bool success;
+            _cas64(ptr, expected, desired, @success);
+            return success;
+        } # effect {*Sync.Atomic};
+
+        // ============================================================
+        //  Atomic Fetch-and-Modify (read-modify-write)
+        // ============================================================
+
+        def _fetch_add32(i32* ptr, i32 delta, i32* out) -> void
+        {
+            #ifdef __ARCH_X86_64__
+            // LOCK XADD: exchanges src and dst then adds. src gets old dst value.
+            volatile asm
+            {
+                movq $0, %rsi
+                movq $2, %rdi
+                movl $1, %eax
+                lock xaddl %eax, (%rsi)
+                movl %eax, (%rdi)
+            } : : "r"(ptr), "r"(delta), "r"(out) : "eax", "rsi", "rdi", "memory";
+            #endif;
+            #ifdef __ARCH_ARM64__
+            volatile asm
+            {
+            .retry_fadd32:
+                ldaxr w0, [$0]
+                add   w3, w0, w1
+                stlxr w4, w3, [$0]
+                cbnz  w4, .retry_fadd32
+                str   w0, [$2]
+            } : : "r"(ptr), "r"(delta), "r"(out) : "w0", "w3", "w4", "memory";
+            #endif;
+            #ifdef __ARCH_X86__
+            volatile asm
+            {
+                lock xaddl %eax, (%esi)
+                movl %eax, (%edi)
+            } : : "{esi}"(ptr), "{eax}"(delta), "{edi}"(out) : "memory", "cc";
+            #endif;
+            #ifdef __ARCH_ARM__
+            volatile asm
+            {
+                dmb ish
+            .retry_fadd32:
+                ldrex r3, [r0]
+                add r4, r3, r1
+                strex r5, r4, [r0]
+                cmp r5, #0
+                bne .retry_fadd32
+                dmb ish
+                str r3, [r2]
+            } : : "{r0}"(ptr), "{r1}"(delta), "{r2}"(out) : "r3", "r4", "r5", "memory", "cc";
+            #endif;
+        } # effect {*Sync.Atomic & *Unsafe.ASM};
+
+        def _fetch_add64(i64* ptr, i64 delta, i64* out) -> void
+        {
+            #ifdef __ARCH_X86_64__
+            volatile asm
+            {
+                movq $0, %rsi
+                movq $2, %rdi
+                movq $1, %rax
+                lock xaddq %rax, (%rsi)
+                movq %rax, (%rdi)
+            } : : "r"(ptr), "r"(delta), "r"(out) : "rax", "rsi", "rdi", "memory";
+            #endif;
+            #ifdef __ARCH_ARM64__
+            volatile asm
+            {
+            .retry_fadd64:
+                ldaxr x0, [$0]
+                add   x3, x0, x1
+                stlxr w4, x3, [$0]
+                cbnz  w4, .retry_fadd64
+                str   x0, [$2]
+            } : : "r"(ptr), "r"(delta), "r"(out) : "x0", "x3", "w4", "memory";
+            #endif;
+            #ifdef __ARCH_X86__
+            i64[2] blk;
+            blk[0] = delta;
+            volatile asm
+            {
+                movl (%esi), %eax
+                movl 4(%esi), %edx
+            .retry_fadd64:
+                movl %eax, %ebx
+                movl %edx, %ecx
+                addl (%edi), %ebx
+                adcl 4(%edi), %ecx
+                lock cmpxchg8b (%esi)
+                jne .retry_fadd64
+                movl %eax, 8(%edi)
+                movl %edx, 12(%edi)
+            } : : "{esi}"(ptr), "{edi}"(@blk[0]) : "eax", "ebx", "ecx", "edx", "memory", "cc";
+            *out = blk[1];
+            #endif;
+            #ifdef __ARCH_ARM__
+            i64[2] blk;
+            blk[0] = delta;
+            volatile asm
+            {
+                dmb ish
+                ldr r8, [r1]
+                ldr r9, [r1, #4]
+            .retry_fadd64:
+                ldrexd r2, r3, [r0]
+                adds r4, r2, r8
+                adc r5, r3, r9
+                strexd r6, r4, r5, [r0]
+                cmp r6, #0
+                bne .retry_fadd64
+                dmb ish
+                str r2, [r1, #8]
+                str r3, [r1, #12]
+            } : : "{r0}"(ptr), "{r1}"(@blk[0]) : "r2", "r3", "r4", "r5", "r6", "r8", "r9", "memory", "cc";
+            *out = blk[1];
+            #endif;
+        } # effect {*Sync.Atomic & *Unsafe.ASM};
+
+        // Atomically add delta to *ptr; returns the old value.
+        def fetch_add32(i32* ptr, i32 delta) -> i32
+        {
+            i32 old;
+            _fetch_add32(ptr, delta, @old);
+            return old;
+        } # effect {*Sync.Atomic};
+
+        def fetch_add64(i64* ptr, i64 delta) -> i64
+        {
+            i64 old;
+            _fetch_add64(ptr, delta, @old);
+            return old;
+        } # effect {*Sync.Atomic};
+
+        // Atomically subtract delta from *ptr; returns the old value.
+        def fetch_sub32(i32* ptr, i32 delta) -> i32
+        {
+            return fetch_add32(ptr, -delta);
+        } # effect {*Sync.Atomic};
+
+        def fetch_sub64(i64* ptr, i64 delta) -> i64
+        {
+            return fetch_add64(ptr, -delta);
+        } # effect {*Sync.Atomic};
+
+        // Atomically bitwise-AND *ptr with mask; returns the old value.
+        def fetch_and32(i32* ptr, i32 mask) -> i32
+        {
+            i32 old, desired;
+            do
+            {
+                old     = load32(ptr);
+                desired = old `& mask;
+            }
+            while (!cas32(ptr, old, desired));
+            return old;
+        } # effect {*Sync.Atomic};
+
+        def fetch_and64(i64* ptr, i64 mask) -> i64
+        {
+            i64 old, desired;
+            do
+            {
+                old     = load64(ptr);
+                desired = old `& mask;
+            }
+            while (!cas64(ptr, old, desired));
+            return old;
+        } # effect {*Sync.Atomic};
+
+        // Atomically bitwise-OR *ptr with mask; returns the old value.
+        def fetch_or32(i32* ptr, i32 mask) -> i32
+        {
+            i32 old;
+            i32 desired;
+            do
+            {
+                old     = load32(ptr);
+                desired = old `| mask;
+            }
+            while (!cas32(ptr, old, desired));
+            return old;
+        } # effect {*Sync.Atomic};
+
+        def fetch_or64(i64* ptr, i64 mask) -> i64
+        {
+            i64 old, desired;
+            do
+            {
+                old     = load64(ptr);
+                desired = old `| mask;
+            }
+            while (!cas64(ptr, old, desired));
+            return old;
+        } # effect {*Sync.Atomic};
+
+        // Atomically bitwise-XOR *ptr with mask; returns the old value.
+        def fetch_xor32(i32* ptr, i32 mask) -> i32
+        {
+            i32 old, desired;
+            do
+            {
+                old     = load32(ptr);
+                desired = old `^| mask;
+            }
+            while (!cas32(ptr, old, desired));
+            return old;
+        } # effect {*Sync.Atomic};
+
+        def fetch_xor64(i64* ptr, i64 mask) -> i64
+        {
+            i64 old, desired;
+            do
+            {
+                old     = load64(ptr);
+                desired = old `^| mask;
+            }
+            while (!cas64(ptr, old, desired));
+            return old;
+        } # effect {*Sync.Atomic};
+
+        // ============================================================
+        //  Atomic Increment / Decrement
+        // ============================================================
+
+        // Atomically increment *ptr by 1; returns the NEW value.
+        def inc32(i32* ptr) -> i32
+        {
+            return fetch_add32(ptr, 1) + 1;
+        } # effect {*Sync.Atomic};
+
+        def inc64(i64* ptr) -> i64
+        {
+            return fetch_add64(ptr, 1) + (i64)1;
+        } # effect {*Sync.Atomic};
+
+        // Atomically decrement *ptr by 1; returns the NEW value.
+        def dec32(i32* ptr) -> i32
+        {
+            return fetch_sub32(ptr, 1) - 1;
+        } # effect {*Sync.Atomic};
+
+        def dec64(i64* ptr) -> i64
+        {
+            return fetch_sub64(ptr, 1) - (i64)1;
+        } # effect {*Sync.Atomic};
+
+        // ============================================================
+        //  Spinlock
+        //
+        //  Usage:
+        //      i32 lock = 0;
+        //      standard::atomic::spin_lock(@lock);
+        //      // ... critical section ...
+        //      standard::atomic::spin_unlock(@lock);
+        // ============================================================
+
+        // Spin until we successfully exchange 0 -> 1 (acquire the lock).
+        def spin_lock(i32* lock) -> void
+        {
+            while (exchange32(lock, 1) !== 0)
+            {
+                #ifdef __ARCH_X86_64__
+                volatile asm
+                {
+                    pause
+                } : : : "memory";
+                #endif;
+                #ifdef __ARCH_ARM64__
+                volatile asm
+                {
+                    yield
+                } : : : "memory";
+                #endif;
+                #ifdef __ARCH_X86__
+                volatile asm
+                {
+                    pause
+                } : : : "memory";
+                #endif;
+                #ifdef __ARCH_ARM__
+                volatile asm
+                {
+                    yield
+                } : : : "memory";
+                #endif;
+            };
+            load_fence();
+        } # effect {*Sync.Lock & *Sync.Wait & *Unsafe.ASM};
+
+        // Release the lock.
+        def spin_unlock(i32* lock) -> void
+        {
+            store_fence();
+            store32(lock, 0);
+        } # effect {*Sync.Lock};
+
+        // Try to acquire without spinning; returns true on success.
+        def spin_trylock(i32* lock) -> bool
+        {
+            return exchange32(lock, 1) == 0;
+        } # effect {*Sync.Lock};
+
+        // ============================================================
+        //  Once Flag
+        //
+        //  Usage:
+        //      i32 flag = 0;
+        //      if (standard::atomic::once_begin(@flag))
+        //      {
+        //          // ... initialization ...
+        //          standard::atomic::once_end(@flag);
+        //      };
+        // ============================================================
+
+        // Returns true if this thread wins the right to initialize.
+        // Flag transitions: 0 (uninitialized) -> 1 (in progress) -> 2 (done)
+        def once_begin(i32* flag) -> bool
+        {
+            if (load32(flag) == 2)
+            {
+                load_fence();
+                return false;
+            };
+            return cas32(flag, 0, 1);
+        } # effect {*Sync.Atomic};
+
+        // Called by the winning thread after initialization is complete.
+        def once_end(i32* flag) -> void
+        {
+            store_fence();
+            store32(flag, 2);
+        } # effect {*Sync.Atomic};
+
+        // ============================================================
+        //  Atomic Reference Counter
+        //
+        //  ref_dec_and_test returns true when count reaches zero,
+        //  signaling the caller should free the resource.
+        // ============================================================
+
+        def ref_inc(i32* counter) -> void
+        {
+            fetch_add32(counter, 1);
+        } # effect {*Sync.Atomic};
+
+        def ref_dec_and_test(i32* counter) -> bool
+        {
+            return fetch_sub32(counter, 1) == 1;
+        } # effect {*Sync.Atomic};
+
+        def ref_get(i32* counter) -> i32
+        {
+            return load32(counter);
+        } # effect {*Sync.Atomic};
+
+        // ============================================================
+        //  Atomic Flag
+        //
+        //  Usage:
+        //      i32 flag = 0;
+        //      standard::atomic::flag_set(@flag);
+        //      if (standard::atomic::flag_test(@flag)) { ... };
+        //      standard::atomic::flag_clear(@flag);
+        // ============================================================
+
+        def flag_set(i32* flag) -> void
+        {
+            store32(flag, 1);
+        } # effect {*Sync.Atomic};
+
+        def flag_clear(i32* flag) -> void
+        {
+            store32(flag, 0);
+        } # effect {*Sync.Atomic};
+
+        def flag_test(i32* flag) -> bool
+        {
+            return load32(flag) !== 0;
+        } # effect {*Sync.Atomic};
+
+        // Test-and-set: atomically sets the flag; returns the OLD value.
+        def flag_test_and_set(i32* flag) -> bool
+        {
+            return exchange32(flag, 1) !== 0;
+        } # effect {*Sync.Atomic};
+    };
+};
+
+using standard::atomic;
+
+#endif;

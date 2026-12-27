@@ -1,0 +1,778 @@
+// Author: Karac V. Thweatt
+
+// Raw socket object, platform neutral.
+// Holds the socket structures, the socket object and the TCP and UDP helpers
+// written in terms of a small set of platform primitives. net_windows.idk and
+// net_linux.idk import this file and implement the primitives (see PLATFORM
+// INTERFACE below). Importing this file by itself pulls in the one for the
+// target, after the structures and constants it needs and before the socket
+// object (the externs must be declared ahead of the object).
+
+#ifndef IDEKA_STANDARD_IO
+#import <io.idk>;
+#endif;
+
+#ifndef IDEKA_STANDARD_SOCKETS
+#def IDEKA_STANDARD_SOCKETS 1;
+
+// ============ STRUCTS ============
+
+// IPv4 socket address structure, same layout on Windows and Linux
+struct sockaddr_in
+{
+    u16 sin_family,      // Address family (AF_INET)
+        sin_port;        // Port number (network byte order)
+    u32 sin_addr;        // IPv4 address (network byte order)
+    byte[8] sin_zero;    // Padding to match sockaddr size
+};
+
+// Generic socket address (for compatibility)
+struct sockaddr
+{
+    u16 sa_family;       // Address family
+    byte[14] sa_data;    // Address data
+};
+
+enum socket_type
+{
+    TCP,
+    UDP
+};
+
+enum socket_error
+{
+    OK,
+    NOT_OPEN,
+    BIND_FAILED,
+    CONNECT_FAILED,
+    LISTEN_FAILED,
+    SEND_FAILED,
+    RECV_FAILED,
+    INVALID_TYPE
+};
+
+namespace standard
+{
+    namespace sockets
+    {
+        // ============ CONSTANTS (same value on every platform) ============
+
+        global const int AF_UNSPEC = 0,
+                         AF_INET = 2,
+                         SOCK_STREAM = 1,
+                         SOCK_DGRAM = 2,
+                         SOCK_RAW = 3,
+                         IPPROTO_TCP = 6,
+                         IPPROTO_UDP = 17,
+                         SOCKET_ERROR = -1,
+                         INVALID_SOCKET = -1;
+
+        global const u32 INADDR_ANY = 0x00000000,
+                         INADDR_LOOPBACK = 0x7F000001,  // 127.0.0.1
+                         INADDR_BROADCAST = 0xFFFFFFFF;
+    };
+};
+
+// Platform half: externs and the primitives. Imported here so that its externs
+// are declared before the socket object, whichever file was imported first.
+#ifdef __WINDOWS__
+#ifndef IDEKA_STANDARD_NET
+#import <net_windows.idk>;
+#endif;
+#endif;
+#ifdef __LINUX__
+#ifndef IDEKA_STANDARD_NET_LINUX
+#import <net_linux.idk>;
+#endif;
+#endif;
+
+namespace standard
+{
+    namespace sockets
+    {
+        // ============ PLATFORM INTERFACE ============
+        // Implemented by net_windows.idk and net_linux.idk. Everything below
+        // the socket object is written against these primitives only.
+
+        // Library lifetime and last error (Winsock needs init(), Linux makes it a no-op)
+        def init() -> int,
+            cleanup() -> int,
+            get_last_error() -> int,
+
+            // Socket creation and teardown
+            tcp_socket() -> int,
+            udp_socket() -> int,
+            sock_close(int) -> int,
+            sock_shutdown(int) -> int,
+
+            // Connection primitives, addresses are the neutral sockaddr_in
+            sock_bind(int, sockaddr_in*) -> int,
+            sock_listen(int, int) -> int,
+            sock_accept(int, sockaddr_in*) -> int,
+            sock_connect(int, sockaddr_in*) -> int,
+            sock_send(int, byte*, int) -> int,
+            sock_recv(int, byte*, int) -> int,
+            sock_sendto(int, byte*, int, sockaddr_in*) -> int,
+            sock_recvfrom(int, byte*, int, sockaddr_in*) -> int,
+
+            // Options
+            set_nonblocking(int) -> int,
+            set_blocking(int) -> int,
+            set_reuseaddr(int, bool) -> int,
+            set_recv_timeout(int, int) -> int,
+            set_send_timeout(int, int) -> int,
+
+            // Byte order and address text
+            port_hton(u16) -> u16,
+            port_ntoh(u16) -> u16,
+            ip_from_string(byte*) -> u32,
+            ip_to_string(u32) -> byte*,
+            host_resolve_ipv4(byte*, u32*) -> bool,
+            sock_wait_readable(int, int) -> int;
+
+        object socket
+        {
+            int fd, type, error_state;
+            //type:            socket_type enum
+            //error_state:     socket_error enum
+            bool is_server, connected;
+            sockaddr_in local_addr,remote_addr;
+
+            // ===== PROTOTYPES =====
+            def is_open() -> bool,
+                close() -> bool,
+                get_error() -> int,
+                
+                // TCP Server operations
+                bind(u16) -> bool,
+                listen(int) -> bool,
+                accept() -> socket,
+                
+                // TCP Client operations  
+                connect(byte*, u16) -> bool,
+                
+                // Send/Receive (works for both TCP and UDP)
+                send(byte*, int) -> int,
+                recv(byte*, int) -> int,
+                send_all(byte*, int) -> int,
+                recv_all(byte*, int) -> int,
+                
+                // UDP specific operations
+                sendto(byte*, int, byte*, u16) -> int,
+                recvfrom(byte*, int, sockaddr_in*) -> int,
+                
+                // Socket options
+                set_nonblocking(bool) -> bool,
+                set_reuseaddr(bool) -> bool,
+                set_recv_timeout(int) -> bool,
+                set_send_timeout(int) -> bool,
+                
+                // Information getters
+                get_local_port() -> u16,
+                get_remote_ip() -> byte*,
+                get_remote_port() -> u16,
+                is_tcp() -> bool,
+                is_udp() -> bool;
+
+            // ===== CONSTRUCTOR & DESTRUCTOR =====
+            
+            // Create a TCP socket
+            def __init(int sock_type) -> this
+            {
+                this.type = sock_type;
+                this.is_server = false;
+                this.connected = false;
+                this.error_state = socket_error.OK;
+                return this;
+            };
+
+            def is_open() -> bool
+            {
+                return this.fd >= 0;
+            };
+
+            def close() -> bool
+            {
+                if (!this.is_open())
+                {
+                    return false;
+                };
+                
+                if (this.type == socket_type.TCP)
+                {
+                    tcp_close(this.fd);
+                }
+                else
+                {
+                    udp_close(this.fd);
+                };
+                
+                this.fd = -1;
+                this.connected = false;
+                return true;
+            };
+
+            def get_error() -> int
+            {
+                return this.error_state;
+            };
+
+            // ===== TCP SERVER OPERATIONS =====
+            
+            def bind(u16 port) -> bool
+            {
+                if (!this.is_open())
+                {
+                    this.error_state = socket_error.NOT_OPEN;
+                    return false;
+                };
+                
+                // Enable address reuse
+                set_reuseaddr(this.fd, true);
+                
+                // Initialize address structure
+                init_sockaddr(@this.local_addr, INADDR_ANY, port);
+                
+                // Bind socket
+                int result = sock_bind(this.fd, @this.local_addr);
+                if (result < 0)
+                {
+                    this.error_state = socket_error.BIND_FAILED;
+                    return false;
+                };
+                
+                this.is_server = true;
+                return true;
+            };
+
+            def listen(int backlog) -> bool
+            {
+                if (!this.is_open() | this.type !== socket_type.TCP)
+                {
+                    this.error_state = socket_error.NOT_OPEN;
+                    return false;
+                };
+                
+                if (!this.is_server)
+                {
+                    this.error_state = socket_error.LISTEN_FAILED;
+                    return false;
+                };
+                
+                int result = sock_listen(this.fd, backlog);
+                if (result < 0)
+                {
+                    this.error_state = socket_error.LISTEN_FAILED;
+                    return false;
+                };
+                
+                return true;
+            };
+
+            def accept() -> socket
+            {
+                if (!this.is_open() | this.type !== socket_type.TCP)
+                {
+                    socket invalid(socket_type.TCP);
+                    invalid.fd = -1;
+                    invalid.error_state = socket_error.NOT_OPEN;
+                    return invalid;
+                };
+                
+                sockaddr_in client_addr;
+                int client_fd = tcp_server_accept(this.fd, @client_addr);
+                
+                if (client_fd < 0)
+                {
+                    socket invalid(socket_type.TCP);
+                    invalid.fd = -1;
+                    invalid.error_state = socket_error.NOT_OPEN;
+                    return invalid;
+                };
+                
+                // Create new socket object for client connection
+                socket client(socket_type.TCP);
+                client.fd = client_fd;
+                client.connected = true;
+                client.is_server = false;
+                client.remote_addr = client_addr;
+                client.error_state = socket_error.OK;
+                
+                return client;
+            };
+
+            // ===== TCP CLIENT OPERATIONS =====
+            
+            def connect(byte* ip_addr, u16 port) -> bool
+            {
+                if (!this.is_open() | this.type !== socket_type.TCP)
+                {
+                    this.error_state = socket_error.NOT_OPEN;
+                    return false;
+                };
+                
+                init_sockaddr_str(@this.remote_addr, ip_addr, port);
+                
+                int result = sock_connect(this.fd, @this.remote_addr);
+                if (result < 0)
+                {
+                    this.error_state = socket_error.CONNECT_FAILED;
+                    return false;
+                };
+                
+                this.connected = true;
+                return true;
+            };
+
+            // ===== SEND/RECEIVE OPERATIONS =====
+            
+            def send(byte* datax, int length) -> int
+            {
+                if (!this.is_open())
+                {
+                    this.error_state = socket_error.NOT_OPEN;
+                    return -1;
+                };
+                
+                if (this.type == socket_type.TCP & !this.connected)
+                {
+                    this.error_state = socket_error.SEND_FAILED;
+                    return -1;
+                };
+                
+                int result = sock_send(this.fd, datax, length);
+                if (result < 0)
+                {
+                    this.error_state = socket_error.SEND_FAILED;
+                };
+                
+                return result;
+            };
+
+            def recv(byte* buffer, int buffer_size) -> int
+            {
+                if (!this.is_open())
+                {
+                    this.error_state = socket_error.NOT_OPEN;
+                    return -1;
+                };
+                
+                int result = sock_recv(this.fd, buffer, buffer_size);
+                if (result < 0)
+                {
+                    this.error_state = socket_error.RECV_FAILED;
+                };
+                
+                return result;
+            };
+
+            def send_all(byte* datax, int length) -> int
+            {
+                if (!this.is_open() | this.type !== socket_type.TCP)
+                {
+                    this.error_state = socket_error.NOT_OPEN;
+                    return -1;
+                };
+                
+                int result = tcp_send_all(this.fd, datax, length);
+                if (result < 0)
+                {
+                    this.error_state = socket_error.SEND_FAILED;
+                };
+                
+                return result;
+            };
+
+            def recv_all(byte* buffer, int length) -> int
+            {
+                if (!this.is_open() | this.type !== socket_type.TCP)
+                {
+                    this.error_state = socket_error.NOT_OPEN;
+                    return -1;
+                };
+                
+                int result = tcp_recv_all(this.fd, buffer, length);
+                if (result < 0)
+                {
+                    this.error_state = socket_error.RECV_FAILED;
+                };
+                
+                return result;
+            };
+
+            // ===== UDP OPERATIONS =====
+            
+            def sendto(byte* datax, int length, byte* dest_ip, u16 dest_port) -> int
+            {
+                if (!this.is_open() | this.type !== socket_type.UDP)
+                {
+                    this.error_state = socket_error.INVALID_TYPE;
+                    return -1;
+                };
+                
+                int result = udp_send(this.fd, datax, length, dest_ip, dest_port);
+                if (result < 0)
+                {
+                    this.error_state = socket_error.SEND_FAILED;
+                };
+                
+                return result;
+            };
+
+            def recvfrom(byte* buffer, int buffer_size, sockaddr_in* src_addr) -> int
+            {
+                if (!this.is_open() | this.type !== socket_type.UDP)
+                {
+                    this.error_state = socket_error.INVALID_TYPE;
+                    return -1;
+                };
+                
+                int result = udp_recv(this.fd, buffer, buffer_size, src_addr);
+                if (result < 0)
+                {
+                    this.error_state = socket_error.RECV_FAILED;
+                };
+                
+                return result;
+            };
+
+            // ===== SOCKET OPTIONS =====
+            
+            def set_nonblocking(bool enable) -> bool
+            {
+                if (!this.is_open())
+                {
+                    return false;
+                };
+                
+                int result;
+                if (enable)
+                {
+                    result = set_nonblocking(this.fd);
+                }
+                else
+                {
+                    result = set_blocking(this.fd);
+                };
+                
+                return result == 0;
+            };
+
+            def set_reuseaddr(bool enable) -> bool
+            {
+                if (!this.is_open())
+                {
+                    return false;
+                };
+                
+                return set_reuseaddr(this.fd, enable) == 0;
+            };
+
+            def set_recv_timeout(int milliseconds) -> bool
+            {
+                if (!this.is_open())
+                {
+                    return false;
+                };
+                
+                return set_recv_timeout(this.fd, milliseconds) == 0;
+            };
+
+            def set_send_timeout(int milliseconds) -> bool
+            {
+                if (!this.is_open())
+                {
+                    return false;
+                };
+                
+                return set_send_timeout(this.fd, milliseconds) == 0;
+            };
+
+            // ===== INFORMATION GETTERS =====
+            
+            def get_local_port() -> u16
+            {
+                return get_port(@this.local_addr);
+            };
+
+            def get_remote_ip() -> byte*
+            {
+                return get_ip_string(@this.remote_addr);
+            };
+
+            def get_remote_port() -> u16
+            {
+                return get_port(@this.remote_addr);
+            };
+
+            def is_tcp() -> bool
+            {
+                return this.type == socket_type.TCP;
+            };
+
+            def is_udp() -> bool
+            {
+                return this.type == socket_type.UDP;
+            };
+
+            def __expr() -> socket*
+            {
+                return this;
+            };
+
+            def __exit() -> void
+            {
+                this.close();
+                return;
+            };
+        };
+
+        // ============ ADDRESS HELPERS ============
+
+        // Initialize sockaddr_in structure
+        def init_sockaddr(sockaddr_in* addr, u32 ip_addr, u16 port) -> void
+        {
+            addr.sin_family = (u16)AF_INET;
+            addr.sin_port = port_hton(port);
+            addr.sin_addr = ip_addr;
+
+            int i = 0;
+            while (i < 8)
+            {
+                addr.sin_zero[i] = (byte)0;
+                i = i + 1;
+            };
+            return;
+        };
+
+        // Initialize sockaddr_in with string IP (dotted decimal)
+        def init_sockaddr_str(sockaddr_in* addr, byte* ip_str, u16 port) -> void
+        {
+            init_sockaddr(addr, ip_from_string(ip_str), port);
+            return;
+        };
+
+        // Get IP address from sockaddr_in as string
+        def get_ip_string(sockaddr_in* addr) -> byte*
+        {
+            return ip_to_string(addr.sin_addr);
+        };
+
+        // Get port from sockaddr_in
+        def get_port(sockaddr_in* addr) -> u16
+        {
+            return port_ntoh(addr.sin_port);
+        };
+
+        // Check if socket is valid
+        def is_valid_socket(int sockfd) -> bool
+        {
+            return sockfd !== INVALID_SOCKET;
+        };
+
+        // ============ HIGH-LEVEL TCP FUNCTIONS ============
+
+        // Create and bind a TCP server socket
+        // Returns socket fd on success, -1 on error
+        def tcp_server_create(u16 port, int backlog) -> int
+        {
+            int sockfd = tcp_socket();
+            if (sockfd < 0)
+            {
+                standard::io::console::print("Failed at sockfd < 0\n\0");
+                return -1;
+            };
+
+            // Enable address reuse
+            set_reuseaddr(sockfd, true);
+
+            sockaddr_in addr;
+            init_sockaddr(@addr, INADDR_ANY, port);
+            int bind_result = sock_bind(sockfd, @addr);
+            if (bind_result < 0)
+            {
+                standard::io::console::print("Failed to bind socket. Result: \0");
+                standard::io::console::print(bind_result);
+                standard::io::console::print();
+                standard::io::console::print("get_last_error() = \0");
+                standard::io::console::print(get_last_error());
+                standard::io::console::print();
+                sock_close(sockfd);
+                return -1;
+            };
+
+            // Listen for connections
+            if (sock_listen(sockfd, backlog) < 0)
+            {
+                sock_close(sockfd);
+                return -1;
+            };
+
+            return sockfd;
+        };
+
+        // Accept a connection on server socket
+        // Returns client socket fd on success, -1 on error
+        def tcp_server_accept(int server_sockfd, sockaddr_in* client_addr) -> int
+        {
+            return sock_accept(server_sockfd, client_addr);
+        };
+
+        // Connect to a TCP server
+        // Returns socket fd on success, -1 on error
+        def tcp_client_connect(byte* ip_addr, u16 port) -> int
+        {
+            int sockfd = tcp_socket();
+            if (sockfd < 0)
+            {
+                return -1;
+            };
+
+            sockaddr_in addr;
+            init_sockaddr_str(@addr, ip_addr, port);
+
+            if (sock_connect(sockfd, @addr) < 0)
+            {
+                int err = get_last_error();
+                standard::io::console::print("connect failed. Error: \0");
+                standard::io::console::print(err);
+                standard::io::console::print();
+                sock_close(sockfd);
+                return -1;
+            };
+
+            return sockfd;
+        };
+
+        // Connect to a host name or dotted address. Returns the socket, or -1 when the
+        // name does not resolve or the connection fails.
+        def tcp_connect_host(byte* host, u16 port) -> int
+        {
+            sockaddr_in addr;
+            u32 ip = 0;
+            int sockfd;
+            if (!host_resolve_ipv4(host, @ip)) { return -1; };
+            sockfd = tcp_socket();
+            if (sockfd < 0) { return -1; };
+            init_sockaddr(@addr, ip, port);
+            if (sock_connect(sockfd, @addr) < 0)
+            {
+                sock_close(sockfd);
+                return -1;
+            };
+            return sockfd;
+        };
+
+        // Send data over TCP socket
+        // Returns number of bytes sent, -1 on error
+        def tcp_send(int sockfd, byte* xdata, int length) -> int
+        {
+            return sock_send(sockfd, xdata, length);
+        };
+
+        // Receive data from TCP socket
+        // Returns number of bytes received, -1 on error, 0 on connection close
+        def tcp_recv(int sockfd, byte* buffer, int buffer_size) -> int
+        {
+            return sock_recv(sockfd, buffer, buffer_size);
+        };
+
+        // Send all data (handles partial sends)
+        // Returns total bytes sent on success, -1 on error
+        def tcp_send_all(int sockfd, byte* xdata, int length) -> int
+        {
+            int total_sent = 0,
+                sent;
+
+            while (total_sent < length)
+            {
+                sent = sock_send(sockfd, xdata + total_sent, length - total_sent);
+                if (sent <= 0)
+                {
+                    return -1;
+                };
+
+                total_sent = total_sent + sent;
+            };
+
+            return total_sent;
+        };
+
+        // Receive exact amount of data (handles partial receives)
+        // Returns total bytes received on success, -1 on error
+        def tcp_recv_all(int sockfd, byte* buffer, int length) -> int
+        {
+            int total_recv = 0,
+                received;
+
+            while (total_recv < length)
+            {
+                received = sock_recv(sockfd, buffer + total_recv, length - total_recv);
+                if (received <= 0)
+                {
+                    return -1;
+                };
+
+                total_recv = total_recv + received;
+            };
+
+            return total_recv;
+        };
+
+        // Close TCP connection
+        def tcp_close(int sockfd) -> int
+        {
+            sock_shutdown(sockfd);
+            return sock_close(sockfd);
+        };
+
+        // ============ HIGH-LEVEL UDP FUNCTIONS ============
+
+        // Create and bind a UDP socket
+        // Returns socket fd on success, -1 on error
+        def udp_socket_bind(u16 port) -> int
+        {
+            int sockfd = udp_socket();
+            if (sockfd < 0)
+            {
+                return -1;
+            };
+
+            sockaddr_in addr;
+            init_sockaddr(@addr, INADDR_ANY, port);
+
+            if (sock_bind(sockfd, @addr) < 0)
+            {
+                sock_close(sockfd);
+                return -1;
+            };
+
+            return sockfd;
+        };
+
+        // Send UDP datagram
+        // Returns number of bytes sent, -1 on error
+        def udp_send(int sockfd, byte* xdata, int length, byte* dest_ip, u16 dest_port) -> int
+        {
+            sockaddr_in dest_addr;
+            init_sockaddr_str(@dest_addr, dest_ip, dest_port);
+
+            return sock_sendto(sockfd, xdata, length, @dest_addr);
+        };
+
+        // Receive UDP datagram
+        // Returns number of bytes received, -1 on error
+        def udp_recv(int sockfd, byte* buffer, int buffer_size, sockaddr_in* src_addr) -> int
+        {
+            return sock_recvfrom(sockfd, buffer, buffer_size, src_addr);
+        };
+
+        // Close UDP socket
+        def udp_close(int sockfd) -> int
+        {
+            return sock_close(sockfd);
+        };
+    };
+};
+
+#endif;

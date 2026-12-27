@@ -1,0 +1,32 @@
+{
+  "packages": {
+    "IDEKA-hotpatch-framework": {
+      "version": "1.0.0",
+      "description": "Runtime hotpatching and detouring, function hooking, network support.",
+      "path": "",
+      "author": "Karac V. Thweatt",
+      "license": "https://github.com/kvthweatt/IDEKA/blob/main/LICENSE",
+      "entries": {
+        "entry": "fhf.idk",
+        "PatchBundleFormat": "fhf_bundle.idk",
+        "TrampolineManager": "fhf_tramp.idk",
+        "PatchEngine": "fhf_engine.idk",
+        "ThreadSuspensionLayer": "fhf_threads.idk",
+        "CLI-Tooling": "fhf_cli.idk",
+        "RemotePatchingLayer": "fhf_remote.idk",
+        "HotpatchRuntime": "fhf_runtime.idk",
+        "HotpatchCryptography": "fhf_crypto.idk",
+        "SymbolResolver": "fhf_sym.idk",
+        "HotpatchTypes": "fhf_types.idk"
+      },
+      "dependencies": {
+        "IDEKA-atomics": ">=1.0.0",
+        "IDEKA-cryptography": ">=1.0.0",
+        "IDEKA-memory": ">=1.0.2",
+        "IDEKA-net-windows": ">=1.0.1",
+        "IDEKA-standard": ">=1.0.0",
+        "IDEKA-types": ">=1.0.0"
+      }
+    }
+  }
+}

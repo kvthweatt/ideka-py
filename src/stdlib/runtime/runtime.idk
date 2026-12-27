@@ -1,0 +1,883 @@
+///
+
+Author: Karac V. Thweatt
+
+Contributors:
+
+    Dave Glogowski
+
+IDEKA Standard Runtime
+
+Minimal runtime. Standard heap allocator is lazy initialized.
+No allocation until first fmalloc().
+
+The STDLIB_GVP is the standard library global void pointer.
+It is provided so you do not need to allocate it during checks,
+such as:
+if (ptr == 0); // This allocates 0 on the stack momentarily.
+Using this pointer solves this allocation.
+
+NULL is an alternative which is easier to type.
+
+By default, the standard types and memory libraries are pulled in.
+This is simply for the heap allocator.
+
+Also, standard input/output is pulled in, and is minimal.
+///
+
+const void* STDLIB_GVP = (void*)@void;
+const void* null = STDLIB_GVP;
+const data{64} U64MAXVAL = 0xFFFFFFFFFFFFFFFFu;
+const bool _fltused = true;
+
+struct IDKC_TYPESYS
+{
+    byte*  base_type,       // "int", "byte", "float", "struct", etc. - DataType as string
+           custom_typename; // named type e.g. "MyStruct", empty string if primitive
+    bool   is_signed,
+           is_const,
+           is_volatile,
+           is_tied,
+           is_pointer;
+    int    pointer_depth;
+    bool   is_array;
+    int    array_size,      // 0 if not array or dynamic
+           bit_width,       // 0 if not explicitly set
+           alignment,       // 0 if not explicitly set
+           endianness;      // 1 = big, 0 = little
+    byte*  storage_class;   // "stack", "heap", "global", "local", "register", "singinit", or ""
+    bool   is_dict;
+    byte*  dict_key_type,   // typeof key as string, empty if not dict
+           dict_value_type; // typeof value as string, empty if not dict
+};
+
+struct IDKC_PARAM
+{
+    byte*      name;
+    IDKC_TYPESYS type;
+};
+
+struct IDKC_FUNCINFO
+{
+    int        param_count;
+    IDKC_PARAM* params;
+    IDKC_TYPESYS return_type;
+    byte*      calling_conv;   // "fastcall", "cdecl", etc. -- empty = default
+    bool       is_variadic,
+               is_recursive,
+               is_inline,
+               no_mangle,
+               has_effect,     // true if # effect {} annotation present
+               has_attenuate;  // true if # attenuate {} annotation present
+    int        pre_contracts,  // count of pre-contracts
+               post_contracts; // count of post-contracts
+};
+
+struct PtrVec
+{
+    void** items;
+    int len, cap;
+};
+
+// String keyed hash map. Keys are copied, values are borrowed.
+// Deleted entries keep their slot with a null value.
+struct NameMap
+{
+    byte** keys;
+    void** vals;
+    int* slots;
+    int count, ent_cap, slot_cap;
+};
+
+struct IDKC_SYMENTRY
+{
+    byte* name,        // unmangled name
+          kind;        // "function", "struct", "object", "trait", "interface",
+                       // "namespace", "variable", "enum", "union",
+                       // "effect", "constraint", "contract"
+    IDKC_TYPESYS type;  // return type for functions, declared type for variables,
+                       // zeroed for kinds that have no single type (struct, trait, etc.)
+    byte* ns;          // fully qualified namespace path, empty string if top-level
+    int   kind_id,     // compiler SymbolKind
+          flags;
+    void* ts,          // TypeSpec*, borrowed
+          node;        // declaring Node*, borrowed, may be null
+};
+
+// compiler.idkvm.stack and compiler.idkvm.heap: the state of the compile-time VM, read by element.
+// Their print() writes all of it at once.
+struct IDKC_STACKENTRY
+{
+    int   index;    // position, 0 is the top of the stack; the slot number for a local
+    byte* type;     // the VM type of the value: "INT", "BYTES", "PTR", ...
+    long  value;    // the raw data of the value
+    byte* text;     // the value as printed
+};
+
+struct IDKC_FRAME
+{
+    byte* name;                // the function running in the frame
+    int   ip;                  // its instruction pointer
+    int   local_count;         // locals that hold a value
+    IDKC_STACKENTRY* locals;   // those locals
+};
+
+struct IDKC_STACK
+{
+    int   count;               // values on the operand stack
+    IDKC_STACKENTRY* entry;    // top first
+    int   frame_count;
+    IDKC_FRAME* frame;         // innermost first
+};
+
+struct IDKC_HEAPBLOCK
+{
+    int  index;
+    int  address;   // offset of the block in the VM heap
+    int  size;      // bytes
+    bool live;      // false once freed
+};
+
+struct IDKC_HEAP
+{
+    int  count;         // blocks the heap has handed out, live or freed
+    int  bytes_used;    // bytes in live blocks
+    int  bytes_total;   // size of the VM heap
+    IDKC_HEAPBLOCK* block;
+};
+struct IDKC_SYMTABLE
+{
+    int entries;
+    IDKC_SYMENTRY* entry;
+    PtrVec* scopes,         // NameMap* per scope, index 0 is global
+            owned,          // every IDKC_SYMENTRY created
+            owned_ts,       // TypeSpec clones created by the table
+            using_ns,       // byte*
+            registered_ns,  // byte*
+            overload_lists; // PtrVec* of Overload*, owned
+    NameMap* globals,       // mangled and bare names of top level symbols
+             overloads,     // base name -> PtrVec* of Overload*
+             nofunc;        // type names declared data!{N}
+    byte* current_ns;
+};
+
+//def !!__chkstk() -> void {};
+
+#ifdef __ARCH_X86_64__
+global ulong nt_threshold;
+global bool  ermsb;
+#endif;
+
+#def NULL STDLIB_GVP;
+
+#ifndef IDEKA_STANDARD
+#def IDEKA_STANDARD 1;
+#endif;
+
+#ifndef IDEKA_RUNTIME
+#def IDEKA_RUNTIME 1;
+#endif;
+
+#ifdef __WIN64__
+#def __WIN32__ 0;
+#else
+#ifndef __WIN32__
+#def __WIN32__ 1;
+#endif;
+#endif;
+
+#ifndef IDEKA_STANDARD_TYPES
+#import <..\types.idk>;
+#endif;
+
+#ifdef __WINDOWS__
+global i64 WIN_STDOUT_HANDLE;
+#endif;
+
+#ifndef IDEKA_STANDARD_SYSTEM
+#import <..\sys.idk>;
+#endif;
+
+#ifndef IDEKA_STANDARD_MEMORY
+#import <memory.idk>;
+#endif;
+
+#ifndef IDEKA_STANDARD_EXCEPTIONS
+#import <exceptions.idk>;
+#endif;
+
+using standard::runtime::exceptions;
+using standard::memory::allocators::stdheap;
+
+#ifdef __LINUX__
+#ifdef __ARCH_X86__
+// 32 bit Linux has no libc to link: the C functions the toolchain calls are defined here instead
+#import <libc32.idk>;
+#endif;
+#ifdef __ARCH_ARM__
+// same for 32 bit ARM Linux
+#import <libc32.idk>;
+#endif;
+#endif;
+
+#ifdef __THUMB__
+// Thumb-2 targets have no double precision unit: the compiler calls these
+#import <softfloat.idk>;
+#endif;
+
+// DO NOT MODIFY THIS LINE
+#import <..\utility\string_utilities.idk>;
+// DO NOT MODIFY THIS LINE
+
+#ifndef IDEKA_STANDARD_TIMING
+#import <timing.idk>;
+#endif;
+
+#ifndef IDEKA_STANDARD_IO
+#import <..\io.idk>;
+#endif;
+
+// ---------------------------
+//
+// Import runtime helpers
+#import <ffifio.idk>;             // FFI-based File Input/Output (CRT)
+//
+// ---------------------------
+//
+// Import raw functions & builtins
+#import <..\builtins\string_object_raw.idk>;  // Deprecated from direct use in runtime
+#import <..\builtins\file_object_raw.idk>;    // "
+//#import "socket_object_raw.idk";  // "
+//
+
+//#ifndef IDEKA_STANDARD_COLLECTIONS
+//#import "collections.idk";
+//#endif;
+
+extern
+{
+#ifdef __WINDOWS__
+#ifdef __ARCH_X86__ | __ARCH_ARM__
+    // GetStdHandle is declared by io.idk
+    stdcall !!
+        GetCommandLineW() -> wchar*,
+        LocalFree(void* x) -> void*,
+        RtlExitUserProcess(u32 code) -> void;
+#else
+    stdcall !!
+            GetStdHandle(int nStdHandle) -> i64;
+    def !!
+        GetCommandLineW() -> wchar*,
+        LocalFree(void* x) -> void*,
+        RtlExitUserProcess(u32 code) -> void;
+#endif;
+#endif;
+
+#ifdef __MACOS__
+    def !!
+        _NSGetArgc() -> int*,
+        _NSGetArgv() -> byte***;
+#endif;
+};
+
+#ifdef __MACOS__
+extern cdecl dlsym(void*, byte*) -> void*;
+#endif;
+
+#ifdef __LINUX__
+def !!exit(int code) -> void
+{
+    standard::io::console::flush();
+#ifdef __ARCH_X86_64__
+    volatile asm
+    {
+        movl $0, %edi
+        movq $$231, %rax
+        syscall
+    } : : "r"(code) : "edi", "rax", "rcx", "r11", "memory";
+#endif;
+#ifdef __ARCH_X86__
+    // exit_group(code): int 0x80, number 252, status in ebx. ebx is saved by the caller convention, but the call never returns.
+    volatile asm
+    {
+        movl $0, %ebx
+        movl $$252, %eax
+        int $$0x80
+    } : : "r"(code) : "ebx", "eax", "memory";
+#endif;
+#ifdef __ARCH_ARM__
+    // exit_group(code): r7 = 248, status in r0
+    volatile asm
+    {
+        mov r0, $0
+        mov r7, #248
+        svc #0
+    } : : "r"(code) : "r0", "r7", "memory";
+#endif;
+#ifdef __ARCH_ARM64__
+    i64 status = (i64)code;
+    volatile asm
+    {
+        mov x0, $0
+        mov x8, #94
+        svc #0
+    } : : "r"(status) : "x0", "x8", "memory";
+#endif;
+    noreturn;
+};
+
+def !!abort() -> void
+{
+#ifdef __ARCH_X86_64__
+    volatile asm
+    {
+        movq $$231, %rax
+        movq $$134, %rdi
+        syscall
+    } : : : "rax", "rdi", "rcx", "r11", "memory";
+#endif;
+#ifdef __ARCH_X86__
+    volatile asm
+    {
+        movl $$134, %ebx
+        movl $$252, %eax
+        int $$0x80
+    } : : : "ebx", "eax", "memory";
+#endif;
+#ifdef __ARCH_ARM__
+    volatile asm
+    {
+        mov r0, #134
+        mov r7, #248
+        svc #0
+    } : : : "r0", "r7", "memory";
+#endif;
+#ifdef __ARCH_ARM64__
+    volatile asm
+    {
+        mov x0, #134
+        mov x8, #94
+        svc #0
+    } : : : "x0", "x8", "memory";
+#endif;
+    noreturn;
+};
+
+def !!atexit(void* fn) -> int
+{
+    int r;
+    r = 0;
+    return r;
+};
+#endif;
+
+#ifdef __WINDOWS__
+def !!exit(int code) -> void
+{
+    standard::io::console::flush();
+    RtlExitUserProcess((u32)code);
+    noreturn;
+};
+#endif;
+
+#ifdef __MACOS__
+def !!exit(int code) -> void
+{
+    standard::io::console::flush();
+#ifdef __ARCH_ARM64__
+    volatile asm
+    {
+        mov x0, $0
+        movz x16, #0x1
+        svc #0x80
+    } : : "r"(code) : "x0", "x16", "memory";
+#else
+    volatile asm
+    {
+        movl $0, %edi
+        movq $$0x2000001, %rax
+        syscall
+    } : : "r"(code) : "edi", "rax", "rcx", "r11", "memory";
+    noreturn;
+#endif;
+};
+
+def !!abort() -> void
+{
+#ifdef __ARCH_ARM64__
+    volatile asm
+    {
+        mov x0, #134
+        movz x16, #0x1
+        svc #0x80
+    } : : : "x0", "x16", "memory";
+#else
+    volatile asm
+    {
+        movq $$0x2000001, %rax
+        movq $$134, %rdi
+        syscall
+    } : : : "rax", "rdi", "rcx", "r11", "memory";
+    noreturn;
+#endif;
+};
+
+def !!atexit(void* fn) -> int
+{
+    return 0;
+};
+#endif;
+
+
+
+#ifdef IDEKA_SHADOW_STACK
+#import <shadowstack.idk>;
+#endif;
+
+
+// >Mains
+def main() -> int;
+def main(int, byte**) -> int;
+// /Mains
+
+  ///                                       ///
+ ///DO NOT REDEFINE THIS FUNCTION SIGNATURE///
+///                                       ///
+def !!FRTStartup() -> int; // GO AWAY, SHOO
+  ///                                       ///
+ ///DO NOT REDEFINE THIS FUNCTION SIGNATURE///
+///                                       ///
+
+#ifdef __LINUX__
+global i64 FRT_ENTRY_SP;    // rsp captured at the top of _start
+
+def !!_start() -> void;
+
+def !!_start() -> void
+{
+#ifdef __ARCH_X86_64__
+    // Naked: no prologue, so rsp here is exactly what the kernel handed us.
+    // argc is at (%rsp), the argv pointers follow it.
+#ifdef IDEKA_CET
+    // Hardware shadow stack: arch_prctl(ARCH_SHSTK_ENABLE, ARCH_SHSTK_SHSTK). It is switched on here, before the first
+    // call, because a frame entered earlier would return into an empty hardware stack. Kernels or CPUs without
+    // support answer with an error and the program runs as it did. Not compatible with exceptions.idk, which jumps
+    // between frames.
+    volatile asm
+    {
+        movq %rsp, FRT_ENTRY_SP(%rip)
+        movl $$158, %eax
+        movl $$0x5001, %edi
+        movl $$1, %esi
+        syscall
+        andq $$-16, %rsp
+        callq FRTStartup
+        ud2
+    } : : : "memory", "cc", "rax", "rcx", "rdx", "rsi", "rdi", "r11";
+#else
+    volatile asm
+    {
+        movq %rsp, FRT_ENTRY_SP(%rip)
+        andq $$-16, %rsp
+        callq FRTStartup
+        ud2
+    } : : : "memory", "cc";
+#endif;
+#endif;
+#ifdef __ARCH_X86__
+    // Naked: esp here is exactly what the kernel handed us, argc is at (%esp), the argv pointers follow it.
+    volatile asm
+    {
+        movl %esp, FRT_ENTRY_SP
+        andl $$-16, %esp
+        call FRTStartup
+        ud2
+    } : : : "memory", "cc";
+#endif;
+#ifdef __ARCH_ARM__
+    // Naked: sp is what the kernel handed us, argc is at [sp] and the argv pointers follow it.
+    volatile asm
+    {
+        movw r0, #:lower16:FRT_ENTRY_SP
+        movt r0, #:upper16:FRT_ENTRY_SP
+        str sp, [r0]
+        mov r1, #0
+        str r1, [r0, #4]
+        mov r11, #0
+        bic sp, sp, #7
+        bl FRTStartup
+        udf #0
+    } : : : "memory", "cc";
+#endif;
+#ifdef __ARCH_ARM64__
+    // Naked: sp is what the kernel handed us, argc is at [sp] and the argv pointers follow it.
+    volatile asm
+    {
+        mov x0, sp
+        adrp x1, FRT_ENTRY_SP
+        str x0, [x1, :lo12:FRT_ENTRY_SP]
+        and x0, x0, #-16
+        mov sp, x0
+        bl FRTStartup
+        brk #1
+    } : : : "memory", "cc";
+#endif;
+    noreturn;
+} # naked;
+#endif; // Linux
+
+///
+#ifndef IDEKA_STANDARD_EXCEPTIONS
+#import "exceptions.idk";
+#endif;
+///
+
+#ifdef __WINDOWS__
+#ifdef __ARCH_X86_64__
+// Win64 stack probe, called by the x86-64 backend for frames of 4096 bytes or more.
+// In: rax = frame size. The caller subtracts rax from rsp afterwards, so rsp is unchanged here.
+// Touches each page between the thread stack limit (TEB StackLimit) and the new rsp so the guard page
+// keeps committing the stack one page at a time. Preserves rax, r10 and r11.
+def !!__chkstk() -> void
+{
+    volatile asm
+    {
+        subq $$16, %rsp
+        movq %r10, (%rsp)
+        movq %r11, 8(%rsp)
+        xorq %r11, %r11
+        leaq 24(%rsp), %r10
+        subq %rax, %r10
+        cmovbq %r11, %r10
+        movq %gs:16, %r11
+        cmpq %r11, %r10
+        jae .Lchkstk_done
+        andw $$-4096, %r10w
+    .Lchkstk_probe:
+        leaq -4096(%r11), %r11
+        movb $$0, (%r11)
+        cmpq %r11, %r10
+        jne .Lchkstk_probe
+    .Lchkstk_done:
+        movq (%rsp), %r10
+        movq 8(%rsp), %r11
+        addq $$16, %rsp
+        retq
+    } : : : "memory", "cc";
+    noreturn;
+} # naked;
+#endif;
+#ifdef __ARCH_ARM64__
+// Windows ARM64 stack probe, called by the AArch64 backend for frames of 4096 bytes or more.
+// In: x15 = frame size / 16. sp is unchanged, the caller subtracts the frame afterwards.
+// Touches every page below sp down to the frame size so the guard page keeps committing the
+// stack one page at a time. Clobbers x16 and x17 only.
+def !!__chkstk() -> void
+{
+    volatile asm
+    {
+        lsl x16, x15, #4
+        mov x17, sp
+    .Lchkstk_probe:
+        sub x17, x17, #1, lsl #12
+        ldr xzr, [x17]
+        subs x16, x16, #1, lsl #12
+        b.gt .Lchkstk_probe
+        ret
+    } : : : "memory", "cc";
+    noreturn;
+} # naked;
+#endif;
+#endif;
+
+#ifdef IDEKA_RUNTIME
+#ifdef __WINDOWS__
+def !!FRTStartup() -> int
+{
+    int return_code, argc, argi, pos, start, len, j, k;
+    byte* arg;
+    byte** argv;
+    bool quoted;
+    wchar* cmdLine;
+
+#ifdef __ARCH_X86_64__
+    nt_threshold = standard::system::cpu::l2_bytes();
+    ermsb        = standard::system::cpu::ermsb();
+#endif;
+
+    // Initialize stdout handle for win_print
+    WIN_STDOUT_HANDLE = GetStdHandle(-11);
+
+    // Parse command line manually from GetCommandLineW
+    cmdLine = GetCommandLineW();
+
+    while (cmdLine[pos]!?)
+    {
+        // Skip whitespace
+        while (cmdLine[pos] == 32 | cmdLine[pos] == 9)
+        {
+            pos = pos + 1;
+        };
+        if (cmdLine[pos] == 0)
+        {
+            break;
+        };
+        // Skip quoted or unquoted token
+        if (cmdLine[pos] == 34)
+        {
+            pos = pos + 1;
+            while (cmdLine[pos]!? & cmdLine[pos] !== 34)
+            {
+                pos = pos + 1;
+            };
+            if (cmdLine[pos] == 34)
+            {
+                pos = pos + 1;
+            };
+        }
+        else
+        {
+            while (cmdLine[pos]!? & cmdLine[pos] !== 32 & cmdLine[pos] !== 9)
+            {
+                pos = pos + 1;
+            };
+        };
+        argc = argc + 1;
+    };
+
+    // Allocate argv, set it to our stack xargv
+    byte[argc*8] xargv = {0}; // allocate on stack so we dont hit
+    argv = xargv;             // fmalloc before the programmer
+
+    // Fill argv
+    argi = 0;
+    pos = 0;
+    while (cmdLine[pos]!?)
+    {
+        // Skip whitespace
+        while (cmdLine[pos] == 32 | cmdLine[pos] == 9)
+        {
+            pos = pos + 1;
+        };
+        if (cmdLine[pos] == 0)
+        {
+            break;
+        };
+
+        // Measure token length
+        start = pos;
+        len = 0;
+        if (cmdLine[pos] == 34)
+        {
+            quoted = true;
+            pos = pos + 1;
+            start = pos;
+            while (cmdLine[pos]!? & cmdLine[pos] !== 34)
+            {
+                len = len + 1;
+                pos = pos + 1;
+            };
+            if (cmdLine[pos] == 34)
+            {
+                pos = pos + 1;
+            };
+        }
+        else
+        {
+            while (cmdLine[pos]!? & cmdLine[pos] !== 32 & cmdLine[pos] !== 9)
+            {
+                len = len + 1;
+                pos = pos + 1;
+            };
+        };
+
+        // Copy low byte of each wchar into byte buffer
+        byte[len+1] xarg = {0}; // allocate on stack so we don't
+        arg = xarg;             // hit fmalloc before
+        j = 0;                  // the programmer does
+        while (j < len)
+        {
+            arg[j] = (byte)cmdLine[start + j];
+            j = j + 1;
+        };
+        arg[len] = (byte)0;
+        argv[argi] = arg;
+        argi = argi + 1;
+    };
+
+    // Call the appropriate main overload
+#ifdef IDEKA_SHADOW_STACK
+    // Initialize the shadow stack allocator so the per-function contracts
+    // (FSS_Protect_Frame / FSS_Cleanup_Frame) can use it.
+    if (!fss_init())
+    {
+        standard::io::console::print("WARNING: shadow stack allocation failed, continuing unprotected\n\0");
+    };
+#endif; // IDEKA_SHADOW_STACK
+
+    if (argc > 1)
+    {
+        // Check 32-bit / 64-bit here, call appropriate main
+        // 32 bit should call this one
+        // #ifdef ...
+        return_code = main__2__intE1__byteE1_ptr2__ret_intE1(argc, argv);
+        // #else
+        // 64 bit should call this one
+        // we'll define `main()->long` and `main(int,byte**)->long`
+        // return_code = main__2__intE1__byteE1_ptr2__ret_longE1(argc, argv);
+    }
+    else
+    {
+        return_code = main();
+    };
+
+#ifdef IDEKA_SHADOW_STACK
+    fss_teardown();
+#endif; // IDEKA_SHADOW_STACK
+
+    // Free converted argv
+    ///
+    // No need to free since we swapped to the stack
+    while (k < argc)
+    {
+        ffree((u64)argv[k]);
+        k = k + 1;
+    };
+    ///
+
+    if (return_code!?)
+    {
+        // Handle error
+        if (return_code == -1073741819)
+        {
+            standard::io::console::print("SEGFAULT\n\0");
+        };
+    };
+    // Returning from the entry point only ends this thread. Terminate the whole
+    // process so live worker threads cannot keep it running.
+    standard::io::console::flush();
+    RtlExitUserProcess((u32)return_code);
+    -> return_code;
+};
+#endif; // __WINDOWS__
+
+#ifdef __LINUX__
+def !!FRTStartup() -> int
+{
+    int return_code, argc;
+    i64* pargc;
+    byte** argv;
+
+#ifdef IDEKA_SHADOW_STACK
+    if (!fss_init())
+    {
+        standard::io::console::print("WARNING: shadow stack allocation failed, continuing unprotected\n\0");
+    };
+#endif; // IDEKA_SHADOW_STACK
+
+#ifdef __ARCH_X86_64__
+    // The kernel leaves argc at the entry rsp, followed by the argv pointers.
+    // FRT_ENTRY_SP was captured by the naked _start, before any frame exists.
+    pargc = (i64*)FRT_ENTRY_SP;
+    argc  = (int)*pargc;
+    argv  = (byte**)(FRT_ENTRY_SP + 8);
+#endif;
+#ifdef __ARCH_X86__
+    // Same layout with 4 byte words: argc at the entry esp, the argv pointers after it.
+    pargc = (i64*)FRT_ENTRY_SP;
+    argc  = (int)*(int*)pargc;
+    argv  = (byte**)(FRT_ENTRY_SP + 4);
+#ifdef __LINUX__
+    lc_init_environ(argc, argv);
+#endif;
+#endif;
+#ifdef __ARCH_ARM__
+    // Same layout with 4 byte words: argc at the entry sp, the argv pointers after it.
+    pargc = (i64*)FRT_ENTRY_SP;
+    argc  = (int)*(int*)pargc;
+    argv  = (byte**)(FRT_ENTRY_SP + 4);
+    lc_init_environ(argc, argv);
+#endif;
+#ifdef __ARCH_ARM64__
+    // Same layout on AArch64: argc at the entry sp, the argv pointers after it.
+    pargc = (i64*)FRT_ENTRY_SP;
+    argc  = (int)*pargc;
+    argv  = (byte**)(FRT_ENTRY_SP + 8);
+#endif;
+
+    if (argc > 1)
+    {
+        return_code = main__2__intE1__byteE1_ptr2__ret_intE1(argc, argv);
+    }
+    else
+    {
+        return_code = main();
+    };
+
+#ifdef IDEKA_SHADOW_STACK
+    fss_teardown();
+#endif; // IDEKA_SHADOW_STACK
+
+    if (return_code!?)
+    {
+        // Handle error
+        if (return_code == -1073741819)
+        {
+            standard::io::console::print("SEGFAULT\n\0");
+        };
+    };
+    // end the process through our own exit (it flushes our output buffer); no libc is involved
+    exit(return_code);
+    return return_code;
+};
+#endif; // __LINUX__
+
+#ifdef __MACOS__
+def !!FRTStartup() -> int
+{
+    int return_code, argc;
+    byte** argv;
+
+#ifdef IDEKA_SHADOW_STACK
+    if (!fss_init())
+    {
+        standard::io::console::print("WARNING: shadow stack allocation failed, continuing unprotected\n\0");
+    };
+#endif; // IDEKA_SHADOW_STACK
+
+    // dyld has initialized libSystem before it calls the entry point
+    argc = *_NSGetArgc();
+    argv = *_NSGetArgv();
+
+    if (argc > 1)
+    {
+        return_code = main__2__intE1__byteE1_ptr2__ret_intE1(argc, argv);
+    }
+    else
+    {
+        return_code = main();
+    };
+
+#ifdef IDEKA_SHADOW_STACK
+    fss_teardown();
+#endif; // IDEKA_SHADOW_STACK
+
+    if (return_code!?)
+    {
+        // Handle error
+        if (return_code == -1073741819)
+        {
+            standard::io::console::print("SEGFAULT\n\0");
+        };
+    };
+    // the entry stub ends the process through libc exit, which does not know our output buffer
+    standard::io::console::flush();
+    return return_code;
+};
+
+def !!_start() -> int
+{
+    return FRTStartup();
+};
+#endif; // __MACOS__
+#endif; // IDEKA_RUNTIME

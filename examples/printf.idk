@@ -1,0 +1,23 @@
+#import <standard.idk>;
+
+using standard::io::console;
+
+def main() -> int
+{
+	uint size = 1000 ^ 2; // 1 million
+    println("Allocating buffer ...");
+    byte* buffer = fmalloc(size);
+    println("Done.");
+
+    char c = '*';
+    
+    println("Performing memset() ...");
+    memset(buffer, c, (size_t)size - 1);
+    buffer[size-1] = '\0';
+    printf("%s",buffer);
+    (void)buffer; // Can use (void)buffer; as well.
+    
+    println("Done.");
+
+	return 0;
+};

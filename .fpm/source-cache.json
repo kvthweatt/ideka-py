@@ -1,0 +1,17 @@
+{
+  "UTTCex": {
+    "cached_at": 1780610638.3601422,
+    "packages": {
+      "test-pack": {
+        "version": "0.0.1",
+        "description": "A IDEKA package called test-pack",
+        "path": "",
+        "author": "Karac Thweatt",
+        "license": "MIT",
+        "entry": "test_pack.idk",
+        "_source_url": "https://www.uttcex.net/IDEKA/fpm/public/packages/test-pack/package.json",
+        "_source_name": "UTTCex"
+      }
+    }
+  }
+}

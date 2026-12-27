@@ -1,0 +1,531 @@
+{
+  "pack": "IDEKA-stdlib",
+  "version": "1.0.0",
+  "author": "Karac V. Thweatt",
+  "license": "MIT",
+  "repository": "https://github.com/kvthweatt/IDEKA",
+  "base_url": "https://raw.githubusercontent.com/kvthweatt/IDEKA/main/src/stdlib",
+  "packages": {
+    "IDEKA-bigint": {
+      "version": "1.0.1",
+      "entry": "bigint.idk",
+      "path": "",
+      "description": "Arbitrary precision integer arithmetic",
+      "dependencies": {
+        "IDEKA-math": ">=1.0.5"
+      }
+    },
+    "IDEKA-collections": {
+      "version": "1.0.3",
+      "entry": "collections.idk",
+      "path": "",
+      "description": "Generic collections: lists, maps, sets, queues, stacks",
+      "dependencies": {
+        "IDEKA-memory": ">=1.0.2",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-console": {
+      "version": "1.0.0",
+      "entry": "console.idk",
+      "path": "",
+      "description": "Console graphics utilties for TUI environments",
+      "dependencies": {
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-cryptography": {
+      "version": "1.0.1",
+      "entry": "cryptography.idk",
+      "path": "",
+      "description": "Cryptographic algorithms",
+      "dependencies": {
+        "IDEKA-bigint": ">=1.0.1",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-csv": {
+      "version": "1.0.0",
+      "entry": "csv.idk",
+      "path": "",
+      "description": "CSV parsing and utilities",
+      "dependencies": {
+        "IDEKA-allocators": ">=1.0.7",
+        "IDEKA-ffifio": ">=1.0.0",
+        "IDEKA-standard": ">=1.0.0"
+      }
+    },
+    "IDEKA-datetime": {
+      "version": "1.0.0",
+      "entry": "datetime.idk",
+      "path": "",
+      "description": "Date and time formatting and utilities",
+      "dependencies": {
+        "IDEKA-timing": ">=1.0.2",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-decimal": {
+      "version": "1.0.1",
+      "entry": "decimal.idk",
+      "path": "",
+      "description": "Arbitrary precision floating point arithmetic",
+      "dependencies": {
+        "IDEKA-bigint": ">=1.0.1"
+      }
+    },
+    "IDEKA-detour": {
+      "version": "1.0.0",
+      "entry": "detour.idk",
+      "path": "",
+      "description": "Runtime function hooking and detouring",
+      "dependencies": {
+        "IDEKA-datautils": ">=1.0.0",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-dotenv": {
+      "version": "1.0.1",
+      "entry": "dotenv.idk",
+      "path": "",
+      "description": "Environment variable loading from .env files",
+      "dependencies": {
+        "IDEKA-standard": ">=1.0.0",
+        "IDEKA-string-utilities": ">=1.0.3"
+      }
+    },
+    "IDEKA-format": {
+      "version": "1.0.0",
+      "entry": "format.idk",
+      "path": "",
+      "description": "String formatting utilities",
+      "dependencies": {
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-fourier": {
+      "version": "1.0.0",
+      "entry": "fourier.idk",
+      "path": "",
+      "description": "Fast Fourier Transform",
+      "dependencies": {
+        "IDEKA-math": ">=1.0.5",
+        "IDEKA-memory": ">=1.0.2",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-graphing": {
+      "version": "1.0.0",
+      "entry": "graphing.idk",
+      "path": "",
+      "description": "Graph data structures and algorithms",
+      "dependencies": {
+        "IDEKA-math": ">=1.0.5",
+        "IDEKA-windows": ">=1.0.1"
+      }
+    },
+    "IDEKA-io": {
+      "version": "1.0.2",
+      "entry": "io.idk",
+      "path": "",
+      "description": "ASM universal I/O (console, file)",
+      "dependencies": {
+        "IDEKA-sys": ">=1.0.0",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-json": {
+      "version": "1.0.1",
+      "entry": "json.idk",
+      "path": "",
+      "description": "JSON parsing and serialization",
+      "dependencies": {
+        "IDEKA-allocators": ">=1.0.7",
+        "IDEKA-standard": ">=1.0.0"
+      }
+    },
+    "IDEKA-linux": {
+      "version": "1.0.0",
+      "entry": "linux.idk",
+      "path": "",
+      "description": "Linux platform bindings",
+      "dependencies": {
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-math": {
+      "version": "1.0.5",
+      "entry": "math.idk",
+      "path": "",
+      "description": "Math functions and constants, including complex numbers",
+      "dependencies": {
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-matrices": {
+      "version": "1.0.0",
+      "entry": "matrices.idk",
+      "path": "",
+      "description": "3D, 4D, and 5D matrix library",
+      "dependencies": {
+        "IDEKA-types": ">=1.0.0",
+        "IDEKA-vectors": ">=1.0.1"
+      }
+    },
+    "IDEKA-tensors": {
+      "version": "1.0.0",
+      "entry": "tensors.idk",
+      "path": "",
+      "description": "N order tensor library",
+      "dependencies": {
+        "IDEKA-math": ">=1.0.5",
+        "IDEKA-memory": ">=1.0.2",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-net-linux": {
+      "version": "1.0.0",
+      "entry": "net_linux.idk",
+      "path": "",
+      "description": "Networking for Linux",
+      "dependencies": {
+        "IDEKA-linux": ">=1.0.0",
+        "IDEKA-memory": ">=1.0.2",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-net-windows": {
+      "version": "1.0.1",
+      "entry": "net_windows.idk",
+      "path": "",
+      "description": "Networking for Windows",
+      "dependencies": {
+        "IDEKA-memory": ">=1.0.2",
+        "IDEKA-sockets": ">=1.0.1",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-opengl": {
+      "version": "1.0.1",
+      "entry": "opengl.idk",
+      "path": "",
+      "description": "OpenGL bindings",
+      "dependencies": {
+        "IDEKA-matrices": ">=1.0.0",
+        "IDEKA-windows": ">=1.0.1"
+      }
+    },
+    "IDEKA-physics": {
+      "version": "1.0.1",
+      "entry": "physics.idk",
+      "path": "",
+      "description": "Rigid and soft body physics simulation",
+      "dependencies": {
+        "IDEKA-math": ">=1.0.5",
+        "IDEKA-matrices": ">=1.0.0",
+        "IDEKA-types": ">=1.0.0",
+        "IDEKA-vectors": ">=1.0.1"
+      }
+    },
+    "IDEKA-random": {
+      "version": "1.0.0",
+      "entry": "random.idk",
+      "path": "",
+      "description": "Random number generation",
+      "dependencies": {
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-raycasting": {
+      "version": "1.0.0",
+      "entry": "raycasting.idk",
+      "path": "",
+      "description": "Raycasting primitives and utilities",
+      "dependencies": {
+        "IDEKA-allocators": ">=1.0.7",
+        "IDEKA-math": ">=1.0.5",
+        "IDEKA-matrices": ">=1.0.0",
+        "IDEKA-memory": ">=1.0.2",
+        "IDEKA-sys": ">=1.0.0",
+        "IDEKA-threading": ">=1.0.0",
+        "IDEKA-types": ">=1.0.0",
+        "IDEKA-vectors": ">=1.0.1"
+      }
+    },
+    "IDEKA-raytracing": {
+      "version": "1.0.0",
+      "entry": "raytracing.idk",
+      "path": "",
+      "description": "Raytracing primitives and utilities",
+      "dependencies": {
+        "IDEKA-allocators": ">=1.0.7",
+        "IDEKA-math": ">=1.0.5",
+        "IDEKA-memory": ">=1.0.2",
+        "IDEKA-random": ">=1.0.0",
+        "IDEKA-types": ">=1.0.0",
+        "IDEKA-vectors": ">=1.0.1"
+      }
+    },
+    "IDEKA-rle": {
+      "version": "1.0.0",
+      "entry": "rle.idk",
+      "path": "",
+      "description": "Run-length encoding compression",
+      "dependencies": {
+        "IDEKA-memory": ">=1.0.2",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-standard": {
+      "version": "1.0.0",
+      "entry": "standard.idk",
+      "path": "",
+      "description": "Standard import for any IDEKA program",
+      "dependencies": {
+        "IDEKA-runtime": ">=1.0.2"
+      }
+    },
+    "IDEKA-sys": {
+      "version": "1.0.0",
+      "entry": "sys.idk",
+      "path": "",
+      "description": "Centralized system-specific API and ABI",
+      "dependencies": {}
+    },
+    "IDEKA-tls": {
+      "version": "1.3.0",
+      "entry": "tls.idk",
+      "path": "",
+      "description": "TLS 1.3",
+      "dependencies": {
+        "IDEKA-memory": ">=1.0.2",
+        "IDEKA-sockets": ">=1.0.1",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-types": {
+      "version": "1.0.0",
+      "entry": "types.idk",
+      "path": "",
+      "description": "Common type definitions and aliases",
+      "dependencies": {}
+    },
+    "IDEKA-uuid": {
+      "version": "1.0.0",
+      "entry": "uuid.idk",
+      "path": "",
+      "description": "UUID generation",
+      "dependencies": {
+        "IDEKA-random": ">=1.0.0",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-vectors": {
+      "version": "1.0.1",
+      "entry": "vectors.idk",
+      "path": "",
+      "description": "Vector math (2D, 3D, 4D)",
+      "dependencies": {
+        "IDEKA-math": ">=1.0.5",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-wasapi": {
+      "version": "1.0.0",
+      "entry": "wasapi.idk",
+      "path": "",
+      "description": "Windows Audio Session API bindings",
+      "dependencies": {
+        "IDEKA-types": ">=1.0.0",
+        "IDEKA-windows": ">=1.0.1"
+      }
+    },
+    "IDEKA-windows": {
+      "version": "1.0.1",
+      "entry": "windows.idk",
+      "path": "",
+      "description": "Windows platform bindings",
+      "dependencies": {
+        "IDEKA-math": ">=1.0.5",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-file": {
+      "version": "1.0.1",
+      "entry": "file_object_raw.idk",
+      "path": "builtins",
+      "description": "Raw file object",
+      "dependencies": {
+        "IDEKA-ffifio": ">=1.0.0",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-sockets": {
+      "version": "1.0.1",
+      "entry": "socket_object_raw.idk",
+      "path": "builtins",
+      "description": "Raw socket object",
+      "dependencies": {
+        "IDEKA-io": ">=1.0.1",
+        "IDEKA-net-windows": ">=1.0.1"
+      }
+    },
+    "IDEKA-string": {
+      "version": "1.0.4",
+      "entry": "string_object_raw.idk",
+      "path": "builtins",
+      "description": "Raw string object",
+      "dependencies": {
+        "IDEKA-io": ">=1.0.1",
+        "IDEKA-string-utilities": ">=1.0.3"
+      }
+    },
+    "IDEKA-allocators": {
+      "version": "1.0.8",
+      "entry": "allocators.idk",
+      "path": "runtime",
+      "description": "Standard memory allocators",
+      "dependencies": {
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-atomics": {
+      "version": "1.0.0",
+      "entry": "atomics.idk",
+      "path": "runtime",
+      "description": "Atomic operations",
+      "dependencies": {
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-ffifio": {
+      "version": "1.0.0",
+      "entry": "ffifio.idk",
+      "path": "runtime",
+      "description": "FFI-based file I/O",
+      "dependencies": {
+        "IDEKA-io": ">=1.0.1",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-memory": {
+      "version": "1.0.3",
+      "entry": "memory.idk",
+      "path": "runtime",
+      "description": "Memory management primitives",
+      "dependencies": {
+        "IDEKA-allocators": ">=1.0.7",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-operators": {
+      "version": "1.0.0",
+      "entry": "operators.idk",
+      "path": "runtime",
+      "description": "Standard operators",
+      "dependencies": {
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-runtime": {
+      "version": "1.0.2",
+      "entry": "runtime.idk",
+      "path": "runtime",
+      "description": "IDEKA runtime core",
+      "dependencies": {
+        "IDEKA-file": ">=1.0.1",
+        "IDEKA-string": ">=1.0.4",
+        "IDEKA-exceptions": ">=1.0.0",
+        "IDEKA-ffifio": ">=1.0.0",
+        "IDEKA-io": ">=1.0.1",
+        "IDEKA-memory": ">=1.0.2",
+        "IDEKA-shadowstack": ">=1.0.0",
+        "IDEKA-sys": ">=1.0.0",
+        "IDEKA-timing": ">=1.0.2",
+        "IDEKA-types": ">=1.0.0",
+        "IDEKA-string-utilities": ">=1.0.3"
+      }
+    },
+    "IDEKA-shadowstack": {
+      "version": "1.0.0",
+      "entry": "shadowstack.idk",
+      "path": "runtime",
+      "description": "Stack protection",
+      "dependencies": {
+        "IDEKA-memory": ">=1.0.2",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-encodings": {
+      "version": "1.0.0",
+      "entry": "encodings.idk",
+      "path": "",
+      "description": "Base 32/58/64, hex, and url encoding/decoding",
+      "dependencies": {
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-exceptions": {
+      "version": "1.0.0",
+      "entry": "exceptions.idk",
+      "path": "runtime",
+      "description": "IDEKA runtime exceptions library",
+      "dependencies": {
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-sharedmemory": {
+      "version": "1.0.0",
+      "entry": "sharedmemory.idk",
+      "path": "runtime",
+      "description": "Shared memory module for IPC",
+      "dependencies": {
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-threading": {
+      "version": "1.0.0",
+      "entry": "threading.idk",
+      "path": "runtime",
+      "description": "Thread creation and synchronization",
+      "dependencies": {
+        "IDEKA-atomics": ">=1.0.0",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-timing": {
+      "version": "1.0.2",
+      "entry": "timing.idk",
+      "path": "runtime",
+      "description": "High-resolution timers and sleep",
+      "dependencies": {
+        "IDEKA-sys": ">=1.0.0",
+        "IDEKA-types": ">=1.0.0"
+      }
+    },
+    "IDEKA-datautils": {
+      "version": "1.0.0",
+      "entry": "datautils.idk",
+      "path": "utility",
+      "description": "Data manipulation utilities",
+      "dependencies": {}
+    },
+    "IDEKA-string-utilities": {
+      "version": "1.0.4",
+      "entry": "string_utilities.idk",
+      "path": "utility",
+      "description": "String manipulation utilities",
+      "dependencies": {}
+    },
+    "IDEKA-xml": {
+      "version": "1.0.1",
+      "entry": "xml.idk",
+      "path": "",
+      "description": "XML parsing and utilities",
+      "dependencies": {
+        "IDEKA-allocators": ">=1.0.7",
+        "IDEKA-standard": ">=1.0.0"
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "test-pack": {
+    "version": "0.0.1",
+    "entry": "test_pack.idk",
+    "file": "C:\\Users\\kvthw\\IDEKA\\.fpm\\packages\\test-pack\\test_pack.idk",
+    "files": [
+      "C:\\Users\\kvthw\\IDEKA\\.fpm\\packages\\test-pack\\test_pack.idk"
+    ],
+    "source": "remote"
+  },
+  "IDEKA-hotpatch-framework": {
+    "version": "1.0.0",
+    "entry": "fhf.idk",
+    "files": [
+      "C:\\Users\\kvthw\\IDEKA\\.fpm\\packages\\fhf\\fhf.idk"
+    ],
+    "source": "local"
+  }
+}

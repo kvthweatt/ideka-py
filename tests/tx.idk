@@ -1,0 +1,9 @@
+#import <standard.idk>;
+#import <windows.idk>;
+using standard::io::console;
+using standard::system::windows;
+def main() -> int
+{
+    println(f"WNDCLASSEXA={sizeof(WNDCLASSEXA)} HINSTANCE={sizeof(HINSTANCE)} HICON={sizeof(HICON)} WNDPROC={sizeof(WNDPROC)} LPCSTR={sizeof(LPCSTR)}\0");
+    -> 0;
+};

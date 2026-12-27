@@ -1,0 +1,19 @@
+<snippet>
+  <content><![CDATA[object ${1:name}
+{
+    def __init(${2}) -> this
+    {
+        ${3};
+        return this;
+    };
+
+    def __expr() -> ${1:name}* { return this; };
+
+    def __exit() -> void { (void)this; return; };
+
+    ${4};
+};]]></content>
+  <tabTrigger>object</tabTrigger>
+  <scope>source.IDEKA</scope>
+  <description>Define an object.</description>
+</snippet>
