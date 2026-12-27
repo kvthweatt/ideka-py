@@ -859,7 +859,7 @@ The syntax and grammar are stable and will not change. The compiler works. Real 
 
 ## RepoBeats
 
-![Repobeats analytics](https://repobeats.com/kvthweatt/IDEKA?theme=dark&size=medium&period=90)
+![Repobeats analytics](https://repobeats.com/kvthweatt/ideka-py?theme=dark&size=medium&period=90)
 
 ---
 
