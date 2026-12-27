@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://discord.gg/Y9RhdWThmB">Discord</a> ·
-  <a href="https://fluxspl.org/ide">Online Compiler</a> ·
+  <a href="https://idekaspl.org/ide">Online Compiler</a> ·
   <a href="docs/Specs/language_specification.md">Language Specification</a> ·
   <a href="docs/learn_IDEKA_intro.md">Getting Started</a> ·
   <a href="about.md">About</a>
@@ -18,7 +18,6 @@ IDEKA ("I Don't Even Know Anymore") is a compiled, statically typed systems prog
 
 **At a glance**
 
-- **No Python and no LLVM.** v3.0.1 ships native installers for Windows and Linux on x86-64 and ARM64. One download installs the compiler, the VM, the Praetor IDE, the standard library, and a ready-made config. Nothing else is needed to write and build IDEKA programs. See [Install](#install).
 - Source files use the `.idk` extension and the compiler is `idkc`. The compiler is written in IDEKA and is self-hosted, with its own backend, assembler, and linkers (ELF, PE, Mach-O), targeting x86-64 and ARM64.
 - Memory is stack-first. Everything lives on the stack unless you ask for `heap`, there is no garbage collector, and there is no runtime.
 - Memory safety is opt-in. The borrow checker runs when you pass `--borrowcheck` (errors), `--borrowcheck-warn` (warnings), or `--pedantic`. Ownership is opt-in per variable with the tie operator `~`.
@@ -40,32 +39,17 @@ IDEKA ("I Don't Even Know Anymore") is a compiled, statically typed systems prog
 
 It is not a C derivative, and it is not a safe language in the Rust sense. It is a high-trust language that gives you sharp tools and expects you to use them correctly. It is dense, with a high learning curve and a high skill ceiling. Most languages give you some form of type safety, IDEKA lets you create your own.
 
-The language was previously called Flux. Some names in the compiler still carry it and will follow the new names in upcoming patches.
-
 ---
 
 ## Install
 
-**IDEKA v3.0.1 needs no Python and no LLVM.** Download the installer for your platform from [fluxspl.org/downloads](https://fluxspl.org/downloads), run it, and follow the guided setup: welcome, license, install location, install. It installs:
+- Run the setup script at `repo_root\scripts\setup.py`, which automates setup, configuration, and bootstrap.
 
-- `idkc`, the compiler
-- `idkvm`, the VM that runs compile-time code
-- Praetor, the IDEKA IDE
-- the standard library
-- the compiler config, already pointing at the installed standard library
+After that the native compiler builds itself and neither Python nor LLVM is used again. This implementation of the IDEKA compiler is deprecated, I will not be maintaining it (Karac).
 
-Installers are available for Windows and Linux, each on x86-64 and ARM64. There is no macOS installer yet.
+If you have installed IDEKA with the installer, you do not need any of this.
 
-### If you cannot run the installer
-
-If there is no installer for your platform, or you cannot run it, you can bootstrap the compiler from a clone of the repo. This is the only case that needs Python and LLVM, and only for the first build, because there is no native compiler yet to build it:
-
-- Run `python idkc.py idkc.idk`, or
-- run the setup script at `repo_root\scripts\setup.py`, which automates setup, configuration, and bootstrap.
-
-After that the native compiler builds itself and neither Python nor LLVM is used again. The Python compiler is deprecated for active development and stays in the repo only for this bootstrap.
-
-If you have installed IDEKA with the installer, you do not need any of this. Clone the repo and build it with the installed `idkc`.
+[Clone the original repo](https://github.com/kvthweatt/IDEKA) or [install from the official mirror](https://idekaspl.org/downloads) and choose your platform.
 
 ---
 
